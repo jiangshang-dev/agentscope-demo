@@ -751,11 +751,7 @@ public class ChatService {
                 return; // 已有更长内容则不覆盖
             }
             context.set(context.size() - 1, new AssistantMessage(partial));
-            log.info(
-                    "已更新部分 assistant 回复 userId={} sessionId={} chars={}",
-                    userId,
-                    sessionId,
-                    partial.length());
+            log.info("已更新部分 assistant 回复 userId={} sessionId={} chars={}", userId, sessionId, partial.length());
             return;
         }
 

@@ -46,8 +46,8 @@ public class AgentScopeDemoProperties {
     /** 记忆与对话压缩（压缩仅影响 agent_state，不影响 display_history） */
     @Data
     public static class MemoryProperties {
-        /** false=关闭 compaction，用户历史不会被摘要替换 */
-        private boolean compactionEnabled = false;
+        /** true=压缩 agent_state；display_history 不受影响，页面始终完整 */
+        private boolean compactionEnabled = true;
         /** 消息数超过此值触发压缩（仅 compactionEnabled=true） */
         private int compactionTriggerMessages = 30;
         /** 压缩后保留最近 N 条原文 */

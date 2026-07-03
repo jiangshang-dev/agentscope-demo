@@ -33,7 +33,9 @@ agentscope:
       database: ${REDIS_DATABASE:0}
       key-prefix: ${REDIS_KEY_PREFIX:agentscope-demo:session:}
     memory:
-      # 对话压缩仅影响 LLM 上下文，不影响 display 展示历史；Demo 建议关闭
+      # 【双轨存储】
+      # - agent_state：可被 compaction 压缩（给 LLM 续聊省 token）
+      # - display_history：只追加不压缩（页面回显永远读这份，见 ChatService）
       compaction-enabled: ${COMPACTION_ENABLED:true}
       compaction-trigger-messages: ${COMPACTION_TRIGGER_MESSAGES:10}
       compaction-keep-messages: ${COMPACTION_KEEP_MESSAGES:5}

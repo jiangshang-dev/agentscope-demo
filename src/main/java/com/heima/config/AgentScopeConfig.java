@@ -17,6 +17,7 @@ import io.agentscope.harness.agent.memory.MemoryConfig; // 长期记忆 flush �
 import io.agentscope.harness.agent.memory.compaction.CompactionConfig; // 对话压缩配置
 import java.nio.file.Path; // workspace 路径
 import java.time.Duration;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Bean; // 声明 Spring Bean
 import org.springframework.context.annotation.Configuration; // 标记配置类
 import redis.clients.jedis.DefaultJedisClientConfig;
@@ -28,6 +29,7 @@ import redis.clients.jedis.JedisPooled; // Redis 客户端
  * 负责：Redis、模型、HarnessAgent、工具集等。
  */
 @Configuration // 启动时被 Spring 扫描加载
+@Slf4j // 启动日志：压缩开关说明
 public class AgentScopeConfig {
 
     /**
@@ -135,15 +137,20 @@ public class AgentScopeConfig {
                                         .mode(PermissionMode.BYPASS)
                                         .build());
 
-        // compaction 只影响 LLM 上下文；UI 历史走 display_history
+        // compaction 只压缩 agent_state；页面回显读 Redis display_history，两者互不影响
         if (memory.isCompactionEnabled()) {
             builder.compaction(
                     CompactionConfig.builder()
-                            .triggerMessages(memory.getCompactionTriggerMessages()) // 超过 N 条触发
-                            .keepMessages(memory.getCompactionKeepMessages()) // 保留最近 N 条原文
+                            .triggerMessages(memory.getCompactionTriggerMessages())
+                            .keepMessages(memory.getCompactionKeepMessages())
                             .build());
+            log.info(
+                    "LLM 对话压缩已启用 trigger={} keep={}；页面 display_history 不受压缩影响",
+                    memory.getCompactionTriggerMessages(),
+                    memory.getCompactionKeepMessages());
         } else {
-            builder.disableCompaction(); // Demo 默认关闭，避免用户历史被摘要替换
+            builder.disableCompaction();
+            log.info("LLM 对话压缩已关闭");
         }
 
         return builder.build();

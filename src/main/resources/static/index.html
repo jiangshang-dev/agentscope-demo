@@ -656,6 +656,10 @@
             }
             setStreaming(false);
             syncSessionsFromServer();
+            // 流结束后从 display_history 同步，避免 agent_state 压缩后页面与 Redis 不一致
+            if (currentSessionId) {
+                loadSessionHistory(currentSessionId).catch(() => {});
+            }
         }
     }
 
