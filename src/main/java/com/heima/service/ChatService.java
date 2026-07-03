@@ -1,0 +1,235 @@
+package com.heima.service;
+
+import com.heima.dto.ChatDtos.ChatHistoryResult;
+import com.heima.dto.ChatDtos.ChatMessageVo;
+import com.heima.dto.ChatDtos.SessionCreateResult;
+import com.heima.dto.ChatDtos.SessionVo;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import io.agentscope.core.agent.RuntimeContext;
+import io.agentscope.core.event.AgentEvent;
+import io.agentscope.core.event.AgentEventType;
+import io.agentscope.core.event.TextBlockDeltaEvent;
+import io.agentscope.core.event.ToolCallStartEvent;
+import io.agentscope.core.message.Msg;
+import io.agentscope.core.message.MsgRole;
+import io.agentscope.core.message.UserMessage;
+import io.agentscope.core.state.AgentState;
+import io.agentscope.core.state.AgentStateStore;
+import io.agentscope.harness.agent.HarnessAgent;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.stream.Collectors;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.codec.ServerSentEvent;
+import org.springframework.stereotype.Service;
+import reactor.core.publisher.Flux;
+
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class ChatService {
+
+    private static final String AGENT_STATE_KEY = "agent_state";
+
+    private final HarnessAgent harnessAgent;
+    private final AgentStateStore agentStateStore;
+    private final ObjectMapper objectMapper;
+
+    public SessionCreateResult createSession(String userId) {
+        String resolvedUserId = resolveUserId(userId);
+        return SessionCreateResult.builder()
+                .userId(resolvedUserId)
+                .sessionId(UUID.randomUUID().toString())
+                .build();
+    }
+
+    public List<SessionVo> listSessions(String userId) {
+        String resolvedUserId = resolveUserId(userId);
+        Set<String> sessionIds = agentStateStore.listSessionIds(resolvedUserId);
+        return sessionIds.stream()
+                .map(
+                        sessionId -> {
+                            String title = deriveSessionTitle(resolvedUserId, sessionId);
+                            return SessionVo.builder()
+                                    .userId(resolvedUserId)
+                                    .sessionId(sessionId)
+                                    .title(title)
+                                    .updatedAt(System.currentTimeMillis())
+                                    .build();
+                        })
+                .sorted(Comparator.comparing(SessionVo::getSessionId).reversed())
+                .collect(Collectors.toList());
+    }
+
+    public ChatHistoryResult getHistory(String userId, String sessionId) {
+        String resolvedUserId = resolveUserId(userId);
+        requireSessionId(sessionId);
+
+        Optional<AgentState> stateOpt =
+                agentStateStore.get(
+                        resolvedUserId, sessionId, AGENT_STATE_KEY, AgentState.class);
+
+        if (stateOpt.isEmpty()) {
+            return ChatHistoryResult.builder()
+                    .userId(resolvedUserId)
+                    .sessionId(sessionId)
+                    .exists(false)
+                    .messages(List.of())
+                    .build();
+        }
+
+        List<ChatMessageVo> messages = toChatMessages(stateOpt.get());
+        return ChatHistoryResult.builder()
+                .userId(resolvedUserId)
+                .sessionId(sessionId)
+                .exists(true)
+                .messages(messages)
+                .build();
+    }
+
+    public Flux<ServerSentEvent<String>> streamChat(String userId, String sessionId, String message) {
+        String resolvedUserId = resolveUserId(userId);
+        requireSessionId(sessionId);
+        requireMessage(message);
+
+        RuntimeContext runtimeContext =
+                RuntimeContext.builder().userId(resolvedUserId).sessionId(sessionId).build();
+
+        // 直接走 HarnessAgent，保证 sessionId 与 Redis 持久化键一致
+        return harnessAgent
+                .streamEvents(new UserMessage(message.trim()), runtimeContext)
+                .map(this::toServerSentEvent)
+                .doOnError(
+                        error ->
+                                log.error(
+                                        "流式对话失败 userId={} sessionId={}",
+                                        resolvedUserId,
+                                        sessionId,
+                                        error))
+                .onErrorResume(
+                        error ->
+                                Flux.just(
+                                        ServerSentEvent.<String>builder()
+                                                .event("ERROR")
+                                                .data(toJson(Map.of("message", error.getMessage())))
+                                                .build()));
+    }
+
+    public void stopChat(String userId, String sessionId) {
+        String resolvedUserId = resolveUserId(userId);
+        requireSessionId(sessionId);
+        harnessAgent.getDelegate().interrupt(resolvedUserId, sessionId);
+        log.info("已中断对话 userId={} sessionId={}", resolvedUserId, sessionId);
+    }
+
+    public void deleteSession(String userId, String sessionId) {
+        String resolvedUserId = resolveUserId(userId);
+        requireSessionId(sessionId);
+
+        try {
+            harnessAgent.getDelegate().interrupt(resolvedUserId, sessionId);
+        } catch (Exception ignored) {
+            // 无进行中的 call 时忽略
+        }
+        agentStateStore.delete(resolvedUserId, sessionId);
+        log.info("已删除会话 userId={} sessionId={}", resolvedUserId, sessionId);
+    }
+
+    private ServerSentEvent<String> toServerSentEvent(AgentEvent event) {
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("type", event.getType().name());
+        payload.put("id", event.getId());
+
+        if (event instanceof TextBlockDeltaEvent delta) {
+            payload.put("delta", delta.getDelta());
+        } else if (event instanceof ToolCallStartEvent toolCall) {
+            payload.put("toolName", toolCall.getToolCallName());
+        } else if (event.getType() == AgentEventType.AGENT_END) {
+            payload.put("done", true);
+        }
+
+        return ServerSentEvent.<String>builder()
+                .event(event.getType().name())
+                .data(toJson(payload))
+                .build();
+    }
+
+    private List<ChatMessageVo> toChatMessages(AgentState state) {
+        if (state == null || state.getContext() == null) {
+            return List.of();
+        }
+
+        List<ChatMessageVo> messages = new ArrayList<>();
+        for (Msg msg : state.getContext()) {
+            MsgRole role = msg.getRole();
+            if (role != MsgRole.USER && role != MsgRole.ASSISTANT) {
+                continue;
+            }
+            String content = msg.getTextContent();
+            if (content == null || content.isBlank()) {
+                continue;
+            }
+            messages.add(
+                    ChatMessageVo.builder()
+                            .role(role.name().toLowerCase())
+                            .content(content.trim())
+                            .build());
+        }
+        return messages;
+    }
+
+    private String deriveSessionTitle(String userId, String sessionId) {
+        return agentStateStore
+                .get(userId, sessionId, AGENT_STATE_KEY, AgentState.class)
+                .map(this::firstUserMessageTitle)
+                .orElse("新对话");
+    }
+
+    private String firstUserMessageTitle(AgentState state) {
+        if (state.getContext() == null) {
+            return "新对话";
+        }
+        return state.getContext().stream()
+                .filter(msg -> msg.getRole() == MsgRole.USER)
+                .map(Msg::getTextContent)
+                .filter(text -> text != null && !text.isBlank())
+                .findFirst()
+                .map(text -> text.length() > 24 ? text.substring(0, 24) + "…" : text)
+                .orElse("新对话");
+    }
+
+    private String resolveUserId(String userId) {
+        if (userId == null || userId.isBlank()) {
+            throw new IllegalArgumentException("userId 不能为空");
+        }
+        return userId.trim();
+    }
+
+    private void requireSessionId(String sessionId) {
+        if (sessionId == null || sessionId.isBlank()) {
+            throw new IllegalArgumentException("sessionId 不能为空");
+        }
+    }
+
+    private void requireMessage(String message) {
+        if (message == null || message.isBlank()) {
+            throw new IllegalArgumentException("message 不能为空");
+        }
+    }
+
+    private String toJson(Object value) {
+        try {
+            return objectMapper.writeValueAsString(value);
+        } catch (JsonProcessingException e) {
+            return "{\"message\":\"serialize error\"}";
+        }
+    }
+}
