@@ -105,6 +105,14 @@ public class AgentScopeConfig {
                                 .flushTrigger(
                                         MemoryConfig.FlushTrigger.throttled(Duration.ofMinutes(5)))
                                 .build())
+                .compaction(
+                        CompactionConfig.builder()
+                                .triggerMessages(10)     // 15 条触发
+                                .keepMessages(5)        // 压缩后保留最近 10 条原文
+                                .truncateArgs(CompactionConfig.TruncateArgsConfig.builder()
+                                        .maxArgLength(2000)
+                                        .build())
+                                .build())
                 // Demo 场景自动放行 MCP 等非只读工具，避免 HITL 暂停等待人工确认
                 .permissionContext(
                         PermissionContextState.builder()
