@@ -511,15 +511,10 @@
         renderSessionList();
         clearSessionBtn.disabled = false;
 
-        messagesEl.innerHTML = '';
         try {
-            const history = await api(`/sessions/history?userId=${encodeURIComponent(userId)}&sessionId=${encodeURIComponent(sessionId)}`);
-            if (!history.messages || history.messages.length === 0) {
-                showWelcome();
-            } else {
-                history.messages.forEach(msg => appendMessage(msg.role, msg.content));
-            }
+            await loadSessionHistory(sessionId);
         } catch (err) {
+            messagesEl.innerHTML = '';
             appendMessage('assistant', '加载历史失败：' + err.message);
         }
     }
@@ -543,22 +538,41 @@
         renderSessionList();
     }
 
+    async function loadSessionHistory(sessionId) {
+        const history = await api(
+            `/sessions/history?userId=${encodeURIComponent(userId)}&sessionId=${encodeURIComponent(sessionId)}`
+        );
+        messagesEl.innerHTML = '';
+        if (!history.messages || history.messages.length === 0) {
+            showWelcome();
+        } else {
+            history.messages.forEach(msg => appendMessage(msg.role, msg.content));
+        }
+    }
+
     async function stopGeneration(notify = true) {
         if (!currentSessionId) return;
-        if (eventSource) {
-            eventSource.close();
-            eventSource = null;
-        }
+        // 先通知服务端 interrupt，让 Agent 把已生成片段写入 context 后再断开 SSE
         try {
             await api('/chat/stop', {
                 method: 'POST',
                 body: JSON.stringify({ userId, sessionId: currentSessionId })
             });
+            await new Promise(r => setTimeout(r, 400));
         } catch (_) {}
+        if (eventSource) {
+            eventSource.close();
+            eventSource = null;
+        }
         setStreaming(false);
         if (notify) {
             const typing = document.querySelector('.typing');
             if (typing) typing.classList.remove('typing');
+        }
+        try {
+            await loadSessionHistory(currentSessionId);
+        } catch (err) {
+            console.warn('停止后刷新历史失败', err);
         }
     }
 
