@@ -540,7 +540,7 @@
 
     async function loadSessionHistory(sessionId) {
         const history = await api(
-            `/sessions/history?userId=${encodeURIComponent(userId)}&sessionId=${encodeURIComponent(sessionId)}`
+            `/sessions/history?userId=${encodeURIComponent(userId)}&sessionId=${encodeURIComponent(sessionId)}&source=display`
         );
         messagesEl.innerHTML = '';
         if (!history.messages || history.messages.length === 0) {
