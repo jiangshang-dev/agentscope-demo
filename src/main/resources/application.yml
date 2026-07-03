@@ -33,5 +33,7 @@ agentscope:
       database: ${REDIS_DATABASE:0}
       key-prefix: ${REDIS_KEY_PREFIX:agentscope-demo:session:}
     memory:
-      compaction-trigger-messages: 30
-      compaction-keep-messages: 10
+      # 对话压缩仅影响 LLM 上下文，不影响 display 展示历史；Demo 建议关闭
+      compaction-enabled: ${COMPACTION_ENABLED:true}
+      compaction-trigger-messages: ${COMPACTION_TRIGGER_MESSAGES:10}
+      compaction-keep-messages: ${COMPACTION_KEEP_MESSAGES:5}
