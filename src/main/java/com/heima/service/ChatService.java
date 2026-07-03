@@ -9,11 +9,15 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import io.agentscope.core.agent.RuntimeContext;
 import io.agentscope.core.event.AgentEvent;
 import io.agentscope.core.event.AgentEventType;
+import io.agentscope.core.event.ConfirmResult;
 import io.agentscope.core.event.TextBlockDeltaEvent;
 import io.agentscope.core.event.ToolCallStartEvent;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
+import io.agentscope.core.message.ToolCallState;
+import io.agentscope.core.message.ToolUseBlock;
 import io.agentscope.core.message.UserMessage;
+import io.agentscope.core.permission.PermissionMode;
 import io.agentscope.core.state.AgentState;
 import io.agentscope.core.state.AgentStateStore;
 import io.agentscope.harness.agent.HarnessAgent;
@@ -103,9 +107,14 @@ public class ChatService {
         RuntimeContext runtimeContext =
                 RuntimeContext.builder().userId(resolvedUserId).sessionId(sessionId).build();
 
+        // 覆盖 Redis 中旧会话可能残留的 DEFAULT 权限模式
+        harnessAgent.setPermissionMode(runtimeContext, PermissionMode.BYPASS);
+
+        UserMessage userMessage = buildUserMessage(resolvedUserId, sessionId, message.trim());
+
         // 直接走 HarnessAgent，保证 sessionId 与 Redis 持久化键一致
         return harnessAgent
-                .streamEvents(new UserMessage(message.trim()), runtimeContext)
+                .streamEvents(userMessage, runtimeContext)
                 .map(this::toServerSentEvent)
                 .doOnError(
                         error ->
@@ -204,6 +213,46 @@ public class ChatService {
                 .findFirst()
                 .map(text -> text.length() > 24 ? text.substring(0, 24) + "…" : text)
                 .orElse("新对话");
+    }
+
+    /**
+     * 若 Redis 中仍有 ASKING 状态的工具调用（上次 HITL 暂停未确认），自动附带 ConfirmResult 恢复执行。
+     */
+    private UserMessage buildUserMessage(String userId, String sessionId, String text) {
+        List<ConfirmResult> pendingConfirms = collectPendingConfirmResults(userId, sessionId);
+        if (pendingConfirms.isEmpty()) {
+            return new UserMessage(text);
+        }
+        log.info(
+                "自动确认 {} 个待审批工具调用 userId={} sessionId={}",
+                pendingConfirms.size(),
+                userId,
+                sessionId);
+        return UserMessage.builder()
+                .textContent(text)
+                .metadata(Map.of(Msg.METADATA_CONFIRM_RESULTS, pendingConfirms))
+                .build();
+    }
+
+    private List<ConfirmResult> collectPendingConfirmResults(String userId, String sessionId) {
+        Optional<AgentState> stateOpt =
+                agentStateStore.get(userId, sessionId, AGENT_STATE_KEY, AgentState.class);
+        if (stateOpt.isEmpty() || stateOpt.get().getContext() == null) {
+            return List.of();
+        }
+
+        List<ConfirmResult> results = new ArrayList<>();
+        for (Msg msg : stateOpt.get().getContext()) {
+            if (msg.getRole() != MsgRole.ASSISTANT) {
+                continue;
+            }
+            for (ToolUseBlock block : msg.getContentBlocks(ToolUseBlock.class)) {
+                if (block.getState() == ToolCallState.ASKING) {
+                    results.add(new ConfirmResult(true, block));
+                }
+            }
+        }
+        return results;
     }
 
     private String resolveUserId(String userId) {

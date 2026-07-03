@@ -7,6 +7,8 @@ import io.agentscope.core.model.OpenAIChatModel;
 import io.agentscope.core.model.transport.HttpTransportConfig;
 import io.agentscope.core.model.transport.HttpVersion;
 import io.agentscope.core.model.transport.JdkHttpTransport;
+import io.agentscope.core.permission.PermissionContextState;
+import io.agentscope.core.permission.PermissionMode;
 import io.agentscope.core.state.AgentStateStore;
 import io.agentscope.core.tool.Toolkit;
 import io.agentscope.extensions.redis.state.RedisAgentStateStore;
@@ -102,6 +104,11 @@ public class AgentScopeConfig {
                         MemoryConfig.builder()
                                 .flushTrigger(
                                         MemoryConfig.FlushTrigger.throttled(Duration.ofMinutes(5)))
+                                .build())
+                // Demo 场景自动放行 MCP 等非只读工具，避免 HITL 暂停等待人工确认
+                .permissionContext(
+                        PermissionContextState.builder()
+                                .mode(PermissionMode.BYPASS)
                                 .build())
                 .build();
     }
