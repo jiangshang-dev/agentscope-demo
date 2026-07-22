@@ -22,17 +22,45 @@ material:
           - 夫妻关系
           - 情感模式
           - 伴侣特质
+        # 八字婚恋/风水类（与 suanming 排盘命理区分开）
         bazi:
-          - 八字
-          - 算命
           - 婚配
-          - 姻缘
+          - 姻缘合盘
+          - 合婚
           - 风水
+          - 搬家运势
+          - 八字合婚
         web_12306:
           - 查询车票
           - 火车票
           - 高铁票
           - 飞机票
+        # 命理排盘/五行十神等（用户口语短词，避免长描述匹配失败）
+        suanming:
+          - 算命
+          - 看命
+          - 批命
+          - 排盘
+          - 八字
+          - 四柱
+          - 八字排盘
+          - 干支
+          - 日主
+          - 十神
+          - 五行
+          - 喜用神
+          - 用神
+          - 大运
+          - 流年
+          - 虚岁
+          - 命盘
+          - 紫微
+          - 紫微斗数
+          - 神煞
+          - 命宫
+          - 身宫
+          - 旺衰
+          - 生辰八字
         weather:
           - 天气
           - 气温
@@ -53,6 +81,28 @@ material:
           - 热点
           - google
           - 百度一下
+        # 黄历择日/宜忌（与算命排盘区分：问「哪天适合做某事」走这里）
+        huangli:
+          - 黄历
+          - 老黄历
+          - 通胜
+          - 宜忌
+          - 今日宜
+          - 今日忌
+          - 择日
+          - 选日子
+          - 吉日
+          - 凶日
+          - 黄道吉日
+          - 冲煞
+          - 冲什么
+          - 适合结婚
+          - 适合搬家
+          - 适合开业
+          - 哪天适合
+          - 什么日子适合
+          - 农历黄历
+          - 查黄历
     # 可扩展 MCP 清单：新增服务只加配置即可
     # transport：URL 以 /mcp 结尾 → streamable_http；以 /sse 结尾 → sse
     mcp-servers:
@@ -89,7 +139,7 @@ material:
         transport: streamable_http
         url: https://mcp.api-inference.modelscope.net/6839f969732b42/mcp
         # 远端已 404
-        enabled: false
+        enabled: true
         timeout-seconds: 60
         headers:
           Authorization: Bearer sk-f6a2e842d9d04a05b7c92077f16fe0a7
@@ -108,7 +158,27 @@ material:
         transport: streamable_http
         url: https://mcp.api-inference.modelscope.net/054b7da25f6341/mcp
         # 远端经常超时，默认关闭；可用时再打开
-        enabled: false
+        enabled: true
+        timeout-seconds: 60
+        headers:
+          Authorization: Bearer sk-f6a2e842d9d04a05b7c92077f16fe0a7
+      - id: huangli
+        name: huangli-mcp
+        intents: [ huangli ]
+        transport: sse
+        url: https://andyzengh-luner-info1.ms.show/gradio_api/mcp/sse
+        # 远端经常超时，默认关闭；可用时再打开
+        enabled: true
+        timeout-seconds: 60
+        headers:
+          Authorization: Bearer sk-f6a2e842d9d04a05b7c92077f16fe0a7
+      - id: suanming
+        name: suanming-mcp
+        intents: [ suanming ]
+        transport: streamable_http
+        url: https://mcp.api-inference.modelscope.net/ca8bed0a5f1741/mcp
+        # 远端已 404
+        enabled: true
         timeout-seconds: 60
         headers:
           Authorization: Bearer sk-f6a2e842d9d04a05b7c92077f16fe0a7

@@ -13,9 +13,11 @@ agentscope:
   demo:
     # 本地 vLLM / OpenAI 兼容推理服务
     llm:
-      base-url: ${LLM_BASE_URL:http://192.168.1.13:1234/v1}
-      model-name: ${LLM_MODEL_NAME:google/gemma-4-26b-a4b-qat}
-      api-key: ${LLM_API_KEY:EMPTY}
+#      base-url: ${LLM_BASE_URL:http://192.168.1.13:1234/v1}
+      base-url: ${LLM_BASE_URL:https://api.deepseek.com/v1}
+      model-name: ${LLM_MODEL_NAME:deepseek-v4-pro}
+#      model-name: ${LLM_MODEL_NAME:google/gemma-4-26b-a4b-qat}
+      api-key: ${LLM_API_KEY:sk-0aeb2f37f64042ada7415547e807cb23}
       stream: true
     agent-name: assistant
     sys-prompt: |

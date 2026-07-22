@@ -32,7 +32,11 @@ public class IntentRouter {
             IntentType.WEATHER, "天气/气温/降水/预报",
             IntentType.WEB_SEARCH, "联网搜索最新资讯/行情/新闻",
             IntentType.WEB_12306, "火车票/高铁票查询",
-            IntentType.BAZI, "八字/算命/姻缘风水",
+            IntentType.SUANMING,
+                    "命理排盘：四柱/八字排盘、干支、日主、十神、五行、喜用神、大运流年、紫微神煞；问自己命运/生辰批命",
+            IntentType.HUANGLI,
+                    "黄历择日：今日宜忌、吉日凶日、冲煞、哪天适合结婚搬家开业；不问命盘只问日子好不好",
+            IntentType.BAZI, "合婚/姻缘合盘/风水搬家运势（非单纯排盘或黄历宜忌）",
             IntentType.LOVE, "桃花/配偶星/情感测算",
             IntentType.TIANYANCHA, "企业工商/股权/风险信息",
             IntentType.CHAT, "闲聊或与上述无关");

@@ -279,6 +279,7 @@ public class ChatService {
                 intentMcpActivator.activate(
                         resolvedUserId, sessionId, message.trim(), enableWebSearch);
 
+        log.info("意图识别结果: {}", activation);
         // 构建运行时上下文，sessionId 必须与 Redis 键一致
         RuntimeContext runtimeContext =
                 RuntimeContext.builder().userId(resolvedUserId).sessionId(sessionId).build();
