@@ -866,9 +866,54 @@
     function ensureStep(state, id, type, title) {
         let step = state.steps.find(s => s.id === id);
         if (!step) {
-            step = { id, type, title: title || '', content: '', input: '', status: 'running' };
+            // 新建前结束上一 running 步骤，保证时间线按调用顺序展开
+            state.steps.forEach(s => {
+                if (s.status === 'running') s.status = 'done';
+            });
+            step = {
+                id,
+                type,
+                title: title || '',
+                content: '',
+                input: '',
+                toolCallName: '',
+                status: 'running'
+            };
             state.steps.push(step);
+        } else if (title && (!step.title || step.title === '调用工具')) {
+            step.title = title;
         }
+        return step;
+    }
+
+    function cleanToolName(name) {
+        if (!name || String(name).startsWith('__')) return '';
+        return String(name);
+    }
+
+    /** 工具调用开始前：把已输出到答案区的推理正文冲进思考步骤（对齐 material-ui） */
+    function flushAnswerAsThinking(state) {
+        const text = (state.answer || '').trim();
+        if (!text) return;
+        state.answer = '';
+        const id = 'think-flush-' + Date.now() + '-' + state.steps.length;
+        const step = ensureStep(state, id, 'thinking', summarize(text) || '思考过程');
+        step.content = text;
+        step.status = 'done';
+        step.title = summarize(text) || '思考过程';
+    }
+
+    function upsertToolStep(state, toolCallId, toolName, patch = {}) {
+        const id = toolCallId || ('tool-' + Date.now());
+        const name = cleanToolName(toolName) || cleanToolName(patch.toolCallName) || '';
+        const step = ensureStep(state, id, 'tool', name ? ('调用工具 ' + name) : '调用工具');
+        if (name) {
+            step.toolCallName = name;
+            step.title = '调用工具 ' + name;
+        }
+        if (patch.content != null) step.content = patch.content;
+        if (patch.inputDelta) step.input = (step.input || '') + patch.inputDelta;
+        if (patch.status) step.status = patch.status;
         return step;
     }
 
@@ -1304,42 +1349,61 @@
             } else if (type === 'TEXT_BLOCK_DELTA') {
                 consumeTextDelta(state, payload.delta || '');
                 // 有正文时仍可能继续思考（工具轮次），保持 loading 直到 AGENT_END
+                state.loading = true;
                 refreshUI();
             } else if (type === 'TOOL_CALL_START') {
                 state.loading = true;
-                const id = payload.toolCallId || ('tool-' + Date.now());
-                const step = ensureStep(state, id, 'tool', '调用工具 ' + (payload.toolName || ''));
-                step.status = 'running';
+                flushAnswerAsThinking(state);
+                const name = cleanToolName(payload.toolName);
+                upsertToolStep(state, payload.toolCallId, name, {
+                    content: name ? ('正在调用 ' + name) : '正在调用工具',
+                    status: 'running'
+                });
+                openThinkingPanel(messageId);
                 refreshUI();
             } else if (type === 'TOOL_CALL_DELTA') {
-                const id = payload.toolCallId || 'tool-unknown';
-                const step = ensureStep(state, id, 'tool', '调用工具 ' + (payload.toolName || ''));
-                step.input += (payload.delta || '');
-                step.status = 'running';
+                state.loading = true;
+                upsertToolStep(state, payload.toolCallId, payload.toolName, {
+                    inputDelta: payload.delta || '',
+                    status: 'running'
+                });
                 refreshUI();
             } else if (type === 'TOOL_CALL_END') {
-                const step = state.steps.find(s => s.id === payload.toolCallId);
-                if (step) step.status = 'running'; // 等待结果
+                const name = cleanToolName(payload.toolName);
+                upsertToolStep(state, payload.toolCallId, name, {
+                    content: name ? ('已准备调用 ' + name) : '已准备调用工具',
+                    status: 'running'
+                });
+                refreshUI();
+            } else if (type === 'TOOL_RESULT_START') {
+                state.loading = true;
+                const name = cleanToolName(payload.toolName);
+                upsertToolStep(state, payload.toolCallId, name, {
+                    content: name ? ('正在执行 ' + name) : '正在执行工具',
+                    status: 'running'
+                });
                 refreshUI();
             } else if (type === 'TOOL_RESULT_TEXT_DELTA') {
-                const id = payload.toolCallId || 'tool-unknown';
-                const step = ensureStep(state, id, 'tool', '调用工具 ' + (payload.toolName || ''));
-                step.content += (payload.delta || '');
+                // 结果 JSON 不塞进时间线正文，只保留状态文案（与 material-ui 一致）
+                const name = cleanToolName(payload.toolName);
+                const step = state.steps.find(s => s.id === payload.toolCallId && s.type === 'tool');
+                if (step && (!step.content || step.content.startsWith('正在') || step.content.startsWith('已准备'))) {
+                    step.content = name ? ('正在执行 ' + name) : '正在执行工具';
+                    step.status = 'running';
+                }
                 refreshUI();
             } else if (type === 'TOOL_RESULT_END') {
-                const step = state.steps.find(s => s.id === payload.toolCallId);
-                if (step) {
-                    step.status = 'done';
-                    if (!step.title.startsWith('调用工具')) {
-                        step.title = '调用工具 ' + (payload.toolName || '');
-                    }
-                }
+                const name = cleanToolName(payload.toolName)
+                    || (state.steps.find(s => s.id === payload.toolCallId)?.toolCallName)
+                    || '工具';
+                const stateLabel = payload.state;
+                upsertToolStep(state, payload.toolCallId, name, {
+                    content: stateLabel && stateLabel !== 'SUCCESS'
+                        ? (name + ' 执行结束（' + stateLabel + '）')
+                        : (name + ' 执行完成'),
+                    status: 'done'
+                });
                 refreshUI();
-            } else if (type === 'TOOL_CALL_START' || payload.toolName) {
-                // 兼容旧事件
-                if (payload.toolName && type === 'TOOL_CALL_START') {
-                    /* already handled */
-                }
             } else if (payload.delta && !type) {
                 consumeTextDelta(state, payload.delta);
                 refreshUI();
@@ -1348,6 +1412,7 @@
             }
         };
 
+        let streamFinished = false;
         eventSource.onmessage = (e) => onPayload(e.data);
         [
             'INTENT', 'THINKING_BLOCK_START', 'THINKING_BLOCK_DELTA', 'THINKING_BLOCK_END',
@@ -1389,9 +1454,17 @@
             });
         });
 
-        eventSource.onerror = () => finishStream();
+        // 流正常结束时浏览器也可能触发 error；等 AGENT_END 优先，避免提前关掉漏掉工具步骤
+        eventSource.onerror = () => {
+            if (streamFinished) return;
+            setTimeout(() => {
+                if (!streamFinished) finishStream();
+            }, 400);
+        };
 
         function finishStream() {
+            if (streamFinished) return;
+            streamFinished = true;
             if (eventSource) {
                 eventSource.close();
                 eventSource = null;
@@ -1409,9 +1482,6 @@
             if (panelMessageId === messageId) renderThinkingPanel();
             setStreaming(false);
             syncSessionsFromServer();
-            if (currentSessionId) {
-                // 不立刻整页重载，避免冲掉本轮 thinkingSteps；仅后台同步会话列表
-            }
         }
     }
 

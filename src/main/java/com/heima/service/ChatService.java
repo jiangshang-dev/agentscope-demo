@@ -28,6 +28,7 @@ import io.agentscope.core.event.ToolCallDeltaEvent; // 工具参数增量
 import io.agentscope.core.event.ToolCallEndEvent;
 import io.agentscope.core.event.ToolCallStartEvent; // 工具开始调用事件
 import io.agentscope.core.event.ToolResultEndEvent;
+import io.agentscope.core.event.ToolResultStartEvent;
 import io.agentscope.core.event.ToolResultTextDeltaEvent;
 import io.agentscope.core.message.AssistantMessage; // 构造 assistant 消息写入 context
 import io.agentscope.core.message.Msg; // 消息基类
@@ -409,24 +410,41 @@ public class ChatService {
             payload.put("delta", delta.getDelta());
         } else if (event instanceof ToolCallStartEvent toolCall) {
             payload.put("toolCallId", toolCall.getToolCallId());
-            payload.put("toolName", toolCall.getToolCallName());
+            putToolName(payload, toolCall.getToolCallName());
+            log.info("工具调用开始 tool={} id={}", toolCall.getToolCallName(), toolCall.getToolCallId());
         } else if (event instanceof ToolCallDeltaEvent toolDelta) {
             payload.put("toolCallId", toolDelta.getToolCallId());
-            payload.put("toolName", toolDelta.getToolCallName());
+            // 流式分片时框架可能把 name 标成 __fragment__，前端用 id 合并，这里不透出脏名
+            putToolName(payload, toolDelta.getToolCallName());
             payload.put("delta", toolDelta.getDelta());
         } else if (event instanceof ToolCallEndEvent toolEnd) {
             payload.put("toolCallId", toolEnd.getToolCallId());
-            payload.put("toolName", toolEnd.getToolCallName());
+            putToolName(payload, toolEnd.getToolCallName());
+        } else if (event instanceof ToolResultStartEvent resultStart) {
+            payload.put("toolCallId", resultStart.getToolCallId());
+            putToolName(payload, resultStart.getToolCallName());
         } else if (event instanceof ToolResultTextDeltaEvent resultDelta) {
             payload.put("toolCallId", resultDelta.getToolCallId());
-            payload.put("toolName", resultDelta.getToolCallName());
-            payload.put("delta", resultDelta.getDelta());
+            putToolName(payload, resultDelta.getToolCallName());
+            // 结果正文可能很大，前端时间线只用状态文案；仍透传 delta 供调试，但截断避免撑爆 SSE
+            String delta = resultDelta.getDelta();
+            if (delta != null && delta.length() > 4000) {
+                payload.put("delta", delta.substring(0, 4000) + "…(truncated)");
+                payload.put("truncated", true);
+            } else {
+                payload.put("delta", delta);
+            }
         } else if (event instanceof ToolResultEndEvent resultEnd) {
             payload.put("toolCallId", resultEnd.getToolCallId());
-            payload.put("toolName", resultEnd.getToolCallName());
+            putToolName(payload, resultEnd.getToolCallName());
             if (resultEnd.getState() != null) {
                 payload.put("state", resultEnd.getState().name());
             }
+            log.info(
+                    "工具调用结束 tool={} id={} state={}",
+                    resultEnd.getToolCallName(),
+                    resultEnd.getToolCallId(),
+                    resultEnd.getState());
         } else if (event.getType() == AgentEventType.AGENT_END) {
             payload.put("done", true);
         }
@@ -435,6 +453,21 @@ public class ChatService {
                 .event(event.getType().name())
                 .data(toJson(payload))
                 .build();
+    }
+
+    /** 过滤框架内部占位名（如 __fragment__），有效时才写入 payload */
+    private static void putToolName(Map<String, Object> payload, String toolName) {
+        String cleaned = sanitizeToolName(toolName);
+        if (cleaned != null) {
+            payload.put("toolName", cleaned);
+        }
+    }
+
+    private static String sanitizeToolName(String toolName) {
+        if (toolName == null || toolName.isBlank() || toolName.startsWith("__")) {
+            return null;
+        }
+        return toolName;
     }
 
     /** 从 AgentState 转 ChatMessageVo，默认跳过 compaction 摘要 */
