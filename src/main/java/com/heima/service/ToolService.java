@@ -2,6 +2,7 @@ package com.heima.service;
 
 import com.heima.config.McpToolCatalog;
 import com.heima.config.McpToolCatalog.McpToolItem;
+import com.heima.config.McpToolCatalog.ServerStatus;
 import com.heima.dto.ChatDtos.ApiResponse;
 import com.heima.dto.ToolDtos.AgentToolVo;
 import com.heima.dto.ToolDtos.McpStatusVo;
@@ -25,18 +26,37 @@ public class ToolService {
     public ToolListResult listTools() {
         Set<String> mcpNames = new HashSet<>();
         List<AgentToolVo> mcpTools = new ArrayList<>();
-        for (McpToolItem item : mcpToolCatalog.getMcpTools()) {
+        for (McpToolItem item : mcpToolCatalog.getAllTools()) {
             mcpNames.add(item.getName());
             mcpTools.add(
                     AgentToolVo.builder()
                             .name(item.getName())
                             .description(item.getDescription())
                             .source("mcp")
+                            .serverId(item.getServerId())
                             .build());
         }
 
+        List<McpStatusVo> mcpServers = new ArrayList<>();
+        for (ServerStatus server : mcpToolCatalog.getServers()) {
+            mcpServers.add(
+                    McpStatusVo.builder()
+                            .connected(server.isConnected())
+                            .clientName(server.getName())
+                            .url(server.getUrl())
+                            .errorMessage(server.getErrorMessage())
+                            .toolCount(server.getTools().size())
+                            .serverId(server.getId())
+                            .intents(server.getIntents())
+                            .build());
+        }
+
+        List<String> activeGroups = harnessAgent.getToolkit().getActiveGroups();
         List<AgentToolVo> agentTools = new ArrayList<>();
-        List<ToolSchema> schemas = harnessAgent.getToolkit().getToolSchemas();
+        List<ToolSchema> schemas =
+                activeGroups == null || activeGroups.isEmpty()
+                        ? harnessAgent.getToolkit().getToolSchemas()
+                        : harnessAgent.getToolkit().getToolSchemas(activeGroups);
         for (ToolSchema schema : schemas) {
             String source = mcpNames.contains(schema.getName()) ? "mcp" : "agent";
             agentTools.add(
@@ -47,9 +67,9 @@ public class ToolService {
                             .build());
         }
 
-        McpStatusVo mcpStatus =
+        McpStatusVo summary =
                 McpStatusVo.builder()
-                        .connected(mcpToolCatalog.isConnected())
+                        .connected(mcpToolCatalog.hasAnyConnected())
                         .clientName(mcpToolCatalog.getClientName())
                         .url(mcpToolCatalog.getUrl())
                         .errorMessage(mcpToolCatalog.getErrorMessage())
@@ -57,9 +77,11 @@ public class ToolService {
                         .build();
 
         return ToolListResult.builder()
-                .mcp(mcpStatus)
+                .mcp(summary)
+                .mcpServers(mcpServers)
                 .mcpTools(mcpTools)
                 .agentTools(agentTools)
+                .activeGroups(activeGroups)
                 .totalAgentTools(agentTools.size())
                 .build();
     }

@@ -4,6 +4,9 @@ server:
 spring:
   application:
     name: agentscope-demo
+  # 加载意图路由与多 MCP 清单
+  config:
+    import: optional:classpath:application-ai.yml
 
 # AgentScope 2.0 HarnessAgent 配置
 agentscope:
@@ -19,8 +22,9 @@ agentscope:
       你是一个友好、专业的 AI 助手。
       你能记住用户在对话中分享的信息，并在后续轮次中自然引用。
       回答简洁清晰，使用中文。
-      当用户询问材料、业务数据等专业问题时，优先调用 MCP 服务提供的工具查询，不要只搜索本地 memory 或文件。
+      当用户询问材料、天气、车票、企业工商、联网搜索等专业问题时，优先调用当前已激活的 MCP 工具查询，不要只搜索本地 memory 或文件。
     workspace: ${AGENTSCOPE_WORKSPACE:./.agentscope/workspace}
+    # 旧版单 MCP 兜底（仅当 material.ai.mcp-servers 为空时生效）
     mcp:
       enabled: ${MCP_ENABLED:true}
       name: local-mcp

@@ -628,8 +628,20 @@
         };
 
         eventSource.onmessage = (e) => handlePayload(e.data);
+        eventSource.addEventListener('INTENT', (e) => {
+            try {
+                const payload = JSON.parse(e.data);
+                const intents = (payload.intents || []).join(', ') || '-';
+                const groups = (payload.activeGroups || []).join(', ') || '-';
+                const hint = document.createElement('div');
+                hint.className = 'tool-hint';
+                hint.textContent = '🎯 意图：' + intents + ' → MCP：' + groups;
+                assistantBubble.parentElement.insertBefore(hint, assistantBubble);
+            } catch (_) {}
+        });
         eventSource.addEventListener('TEXT_BLOCK_DELTA', (e) => handlePayload(e.data));
         eventSource.addEventListener('AGENT_END', () => finishStream());
+        eventSource.addEventListener('TOOL_CALL_START', (e) => handlePayload(e.data));
         eventSource.addEventListener('ERROR', (e) => {
             try {
                 const payload = JSON.parse(e.data);

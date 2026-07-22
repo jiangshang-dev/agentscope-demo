@@ -7,6 +7,7 @@ import com.heima.dto.ChatDtos.ChatMessageVo; // 单条聊天消息（role + cont
 import com.heima.dto.ChatDtos.SessionCreateResult; // 创建会话 API 的返回体
 import com.heima.dto.ChatDtos.SessionVo; // 会话列表项
 import com.heima.model.DisplayChatHistory; // Redis 中 UI 展示历史的持久化对象
+import com.heima.service.IntentMcpActivator.ActivationResult;
 
 // ========== Jackson：JSON 序列化 / 解析 JSONL ==========
 import com.fasterxml.jackson.core.JsonProcessingException;
@@ -92,6 +93,9 @@ public class ChatService {
 
     /** 应用配置：workspace 路径、agent 名称、压缩开关等 */
     private final AgentScopeDemoProperties properties;
+
+    /** 意图识别 → 激活对应 MCP ToolGroup */
+    private final IntentMcpActivator intentMcpActivator;
 
     /**
      * 进行中的流式会话缓冲表。
@@ -253,11 +257,16 @@ public class ChatService {
 
     /**
      * 流式对话：SSE 推送 Agent 事件，并在结束时持久化状态。
+     * 发消息前先做意图识别，只激活命中意图对应的 MCP ToolGroup。
      */
     public Flux<ServerSentEvent<String>> streamChat(String userId, String sessionId, String message) {
         String resolvedUserId = resolveUserId(userId);
         requireSessionId(sessionId);
         requireMessage(message);
+
+        // 意图识别 → 激活对应 MCP（材料 / 天气 / 车票 / 天眼查 等）
+        ActivationResult activation =
+                intentMcpActivator.activate(resolvedUserId, sessionId, message.trim());
 
         // 构建运行时上下文，sessionId 必须与 Redis 键一致
         RuntimeContext runtimeContext =
@@ -276,22 +285,35 @@ public class ChatService {
         StreamSessionBuffer buffer = new StreamSessionBuffer();
         activeStreamBuffers.put(bufferKey, buffer);
 
+        // 先推送 INTENT 事件，再推 Agent 流式事件
+        Map<String, Object> intentPayload = new LinkedHashMap<>();
+        intentPayload.put("type", "INTENT");
+        intentPayload.put("intents", activation.intents());
+        intentPayload.put("activeGroups", activation.activeGroups());
+        ServerSentEvent<String> intentEvent =
+                ServerSentEvent.<String>builder()
+                        .event("INTENT")
+                        .data(toJson(intentPayload))
+                        .build();
+
         // 走 HarnessAgent.streamEvents，事件与 Redis 持久化使用同一 sessionId
-        return harnessAgent
-                .streamEvents(userMessage, runtimeContext)
-                .doOnNext(
-                        event -> {
-                            // 累积文本增量，供停止/结束时写入
-                            if (event instanceof TextBlockDeltaEvent delta
-                                    && delta.getDelta() != null) {
-                                buffer.append(delta.getDelta());
-                            }
-                            // 正常结束标记，避免重复补写 assistant
-                            if (event.getType() == AgentEventType.AGENT_END) {
-                                buffer.markCompleted();
-                            }
-                        })
-                .map(this::toServerSentEvent) // AgentEvent -> SSE
+        return Flux.concat(
+                        Flux.just(intentEvent),
+                        harnessAgent
+                                .streamEvents(userMessage, runtimeContext)
+                                .doOnNext(
+                                        event -> {
+                                            // 累积文本增量，供停止/结束时写入
+                                            if (event instanceof TextBlockDeltaEvent delta
+                                                    && delta.getDelta() != null) {
+                                                buffer.append(delta.getDelta());
+                                            }
+                                            // 正常结束标记，避免重复补写 assistant
+                                            if (event.getType() == AgentEventType.AGENT_END) {
+                                                buffer.markCompleted();
+                                            }
+                                        })
+                                .map(this::toServerSentEvent))
                 .doOnError(
                         error ->
                                 log.error(

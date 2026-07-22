@@ -19,6 +19,8 @@ public final class ToolDtos {
         private String description;
         /** mcp | agent */
         private String source;
+        /** MCP server id / tool group id */
+        private String serverId;
     }
 
     @Data
@@ -31,6 +33,8 @@ public final class ToolDtos {
         private String url;
         private String errorMessage;
         private int toolCount;
+        private String serverId;
+        private List<String> intents;
     }
 
     @Data
@@ -38,9 +42,12 @@ public final class ToolDtos {
     @NoArgsConstructor
     @AllArgsConstructor
     public static class ToolListResult {
+        /** 兼容旧字段：汇总视图 */
         private McpStatusVo mcp;
+        private List<McpStatusVo> mcpServers;
         private List<AgentToolVo> mcpTools;
         private List<AgentToolVo> agentTools;
+        private List<String> activeGroups;
         private int totalAgentTools;
     }
 }
