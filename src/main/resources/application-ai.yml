@@ -103,6 +103,7 @@ material:
           - 什么日子适合
           - 农历黄历
           - 查黄历
+
     # 可扩展 MCP 清单：新增服务只加配置即可
     # transport：URL 以 /mcp 结尾 → streamable_http；以 /sse 结尾 → sse
     mcp-servers:

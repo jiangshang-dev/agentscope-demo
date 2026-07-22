@@ -164,9 +164,7 @@ public class ChatService {
         String mode = normalizeHistorySource(source); // 规范化 source 参数
 
         // 读取 LLM 上下文（可能被 compaction）
-        Optional<AgentState> stateOpt =
-                agentStateStore.get(
-                        resolvedUserId, sessionId, AGENT_STATE_KEY, AgentState.class);
+        Optional<AgentState> stateOpt = agentStateStore.get(resolvedUserId, sessionId, AGENT_STATE_KEY, AgentState.class);
         boolean compacted = stateOpt.map(this::hasCompactionSummary).orElse(false); // 是否已压缩
         Path archiveFile = resolveSessionLogFile(resolvedUserId, sessionId); // workspace 下 JSONL 路径
         String archivePath = Files.isRegularFile(archiveFile) ? archiveFile.toString() : null;
@@ -275,14 +273,11 @@ public class ChatService {
         requireMessage(message);
 
         // 意图识别 → 激活对应 MCP（材料 / 天气 / 车票 / 天眼查 等）
-        ActivationResult activation =
-                intentMcpActivator.activate(
-                        resolvedUserId, sessionId, message.trim(), enableWebSearch);
+        ActivationResult activation = intentMcpActivator.activate(resolvedUserId, sessionId, message.trim(), enableWebSearch);
 
         log.info("意图识别结果: {}", activation);
         // 构建运行时上下文，sessionId 必须与 Redis 键一致
-        RuntimeContext runtimeContext =
-                RuntimeContext.builder().userId(resolvedUserId).sessionId(sessionId).build();
+        RuntimeContext runtimeContext = RuntimeContext.builder().userId(resolvedUserId).sessionId(sessionId).build();
 
         // 旧会话可能残留 DEFAULT 权限模式，改为 BYPASS 避免 MCP 工具 HITL 卡住
         harnessAgent.setPermissionMode(runtimeContext, PermissionMode.BYPASS);

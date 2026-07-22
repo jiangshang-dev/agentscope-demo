@@ -41,8 +41,7 @@ public class IntentMcpActivator {
         Set<String> intents = new LinkedHashSet<>(intentRouter.route(message, userId));
         if (enableWebSearch) {
             intents.add(IntentType.WEB_SEARCH);
-            log.info(
-                    "已开启联网搜索开关，强制附加 web_search 意图 userId={} sessionId={}",
+            log.info("已开启联网搜索开关，强制附加 web_search 意图 userId={} sessionId={}",
                     userId,
                     sessionId);
         }
@@ -58,16 +57,14 @@ public class IntentMcpActivator {
             try {
                 agentStateStore.save(userId, sessionId, AGENT_STATE_KEY, state);
             } catch (Exception e) {
-                log.warn(
-                        "写入意图激活 group 到 Redis 失败 userId={} sessionId={}: {}",
+                log.warn("写入意图激活 group 到 Redis 失败 userId={} sessionId={}: {}",
                         userId,
                         sessionId,
                         e.getMessage());
             }
         }
 
-        log.info(
-                "意图激活 MCP: userId={} sessionId={} enableWebSearch={} intents={} groups={}",
+        log.info("意图激活 MCP: userId={} sessionId={} enableWebSearch={} intents={} groups={}",
                 userId,
                 sessionId,
                 enableWebSearch,

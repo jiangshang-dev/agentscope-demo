@@ -144,8 +144,7 @@ public class AgentScopeConfig {
                             .triggerMessages(memory.getCompactionTriggerMessages())
                             .keepMessages(memory.getCompactionKeepMessages())
                             .build());
-            log.info(
-                    "LLM 对话压缩已启用 trigger={} keep={}；页面 display_history 不受压缩影响",
+            log.info("LLM 对话压缩已启用 trigger={} keep={}；页面 display_history 不受压缩影响",
                     memory.getCompactionTriggerMessages(),
                     memory.getCompactionKeepMessages());
         } else {

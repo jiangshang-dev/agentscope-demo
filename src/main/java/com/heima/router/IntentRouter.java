@@ -47,8 +47,7 @@ public class IntentRouter {
 
     public Set<String> route(String message, String classifyUserId) {
         MaterialAiProperties.IntentConfig intentConfig = materialAiProperties.getIntent();
-        String fallback =
-                blankToDefault(intentConfig.getFallbackIntent(), IntentType.CHAT);
+        String fallback = blankToDefault(intentConfig.getFallbackIntent(), IntentType.CHAT);
 
         if (!intentConfig.isEnabled()) {
             return Set.of(fallback);
