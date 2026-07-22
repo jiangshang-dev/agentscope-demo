@@ -64,15 +64,18 @@ public class ChatController {
     }
 
     /**
-     * GET /api/chat/stream?userId=&sessionId=&message=
+     * GET /api/chat/stream?userId=&sessionId=&message=&enableWebSearch=
      * SSE 流式对话；Content-Type: text/event-stream
+     * enableWebSearch=true 时强制挂载 web_search MCP。
      */
     @GetMapping(value = "/chat/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<ServerSentEvent<String>> streamChat(
             @RequestParam("userId") String userId,
             @RequestParam("sessionId") String sessionId,
-            @RequestParam("message") String message) {
-        return chatService.streamChat(userId, sessionId, message);
+            @RequestParam("message") String message,
+            @RequestParam(value = "enableWebSearch", defaultValue = "false")
+                    boolean enableWebSearch) {
+        return chatService.streamChat(userId, sessionId, message, enableWebSearch);
     }
 
     /**

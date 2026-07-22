@@ -13,8 +13,8 @@ agentscope:
   demo:
     # 本地 vLLM / OpenAI 兼容推理服务
     llm:
-      base-url: ${LLM_BASE_URL:http://192.168.1.62:8000/v1}
-      model-name: ${LLM_MODEL_NAME:/data/model/Qwen3.5-35B-A3B-GPTQ-Int4}
+      base-url: ${LLM_BASE_URL:http://192.168.1.13:1234/v1}
+      model-name: ${LLM_MODEL_NAME:google/gemma-4-26b-a4b-qat}
       api-key: ${LLM_API_KEY:EMPTY}
       stream: true
     agent-name: assistant
@@ -22,14 +22,8 @@ agentscope:
       你是一个友好、专业的 AI 助手。
       你能记住用户在对话中分享的信息，并在后续轮次中自然引用。
       回答简洁清晰，使用中文。
-      当用户询问材料、天气、车票、企业工商、联网搜索等专业问题时，优先调用当前已激活的 MCP 工具查询，不要只搜索本地 memory 或文件。
+      当用户询问天气、车票、企业工商、联网搜索等专业问题时，优先调用当前已激活的 MCP 工具查询，不要只搜索本地 memory 或文件。
     workspace: ${AGENTSCOPE_WORKSPACE:./.agentscope/workspace}
-    # 旧版单 MCP 兜底（仅当 material.ai.mcp-servers 为空时生效）
-    mcp:
-      enabled: ${MCP_ENABLED:true}
-      name: local-mcp
-      url: ${MCP_SSE_URL:http://localhost:11100/sse}
-      timeout-seconds: 60
     redis:
       host: ${REDIS_HOST:localhost}
       port: ${REDIS_PORT:6379}

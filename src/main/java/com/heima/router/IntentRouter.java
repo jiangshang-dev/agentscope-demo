@@ -29,7 +29,6 @@ import org.springframework.stereotype.Component;
 public class IntentRouter {
 
     private static final Map<String, String> INTENT_HINTS = Map.of(
-            IntentType.MATERIAL, "材料性能/牌号/成分/工艺等业务查询",
             IntentType.WEATHER, "天气/气温/降水/预报",
             IntentType.WEB_SEARCH, "联网搜索最新资讯/行情/新闻",
             IntentType.WEB_12306, "火车票/高铁票查询",
@@ -45,7 +44,7 @@ public class IntentRouter {
     public Set<String> route(String message, String classifyUserId) {
         MaterialAiProperties.IntentConfig intentConfig = materialAiProperties.getIntent();
         String fallback =
-                blankToDefault(intentConfig.getFallbackIntent(), IntentType.MATERIAL);
+                blankToDefault(intentConfig.getFallbackIntent(), IntentType.CHAT);
 
         if (!intentConfig.isEnabled()) {
             return Set.of(fallback);
@@ -142,7 +141,7 @@ public class IntentRouter {
                 只输出 JSON，不要其它文字，格式：{"intents":["%s"],"reason":"简短原因"}
                 用户消息：
                 """
-                .formatted(intentDesc, IntentType.MATERIAL);
+                .formatted(intentDesc, IntentType.CHAT);
     }
 
     Set<String> parseIntentJson(String raw) {

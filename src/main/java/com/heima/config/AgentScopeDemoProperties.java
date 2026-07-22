@@ -19,7 +19,6 @@ public class AgentScopeDemoProperties {
     private String workspace = "./.agentscope/workspace"; // 本地工作区根目录
     private RedisProperties redis = new RedisProperties(); // Redis 连接
     private MemoryProperties memory = new MemoryProperties(); // 记忆与压缩
-    private McpProperties mcp = new McpProperties(); // MCP 工具服务
 
     /** Redis 连接与 key 前缀 */
     @Data
@@ -52,14 +51,5 @@ public class AgentScopeDemoProperties {
         private int compactionTriggerMessages = 30;
         /** 压缩后保留最近 N 条原文 */
         private int compactionKeepMessages = 10;
-    }
-
-    /** MCP SSE 工具服务 */
-    @Data
-    public static class McpProperties {
-        private boolean enabled = true; // 是否连接 MCP
-        private String name = "local-mcp"; // MCP 客户端名称
-        private String url = "http://localhost:11100/sse"; // SSE 地址
-        private int timeoutSeconds = 60; // 连接超时秒数
     }
 }

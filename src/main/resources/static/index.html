@@ -360,7 +360,13 @@
             border: 1px solid var(--border);
             border-radius: 18px;
             box-shadow: var(--shadow);
-            padding: 12px 14px 12px 16px;
+            padding: 12px 14px 10px 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .composer-main {
             display: flex;
             align-items: flex-end;
             gap: 10px;
@@ -377,6 +383,75 @@
             line-height: 1.6;
             font-family: inherit;
             background: transparent;
+        }
+
+        .composer-toolbar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            padding-top: 2px;
+            border-top: 1px solid #f0f1f3;
+        }
+
+        .web-search-toggle {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            cursor: pointer;
+            user-select: none;
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+
+        .web-search-toggle input {
+            position: absolute;
+            opacity: 0;
+            width: 0;
+            height: 0;
+        }
+
+        .toggle-track {
+            width: 36px;
+            height: 20px;
+            border-radius: 999px;
+            background: #d0d3d9;
+            position: relative;
+            transition: background .2s;
+            flex-shrink: 0;
+        }
+
+        .toggle-track::after {
+            content: '';
+            position: absolute;
+            top: 2px;
+            left: 2px;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #fff;
+            box-shadow: 0 1px 3px rgba(0,0,0,.2);
+            transition: transform .2s;
+        }
+
+        .web-search-toggle input:checked + .toggle-track {
+            background: var(--primary);
+        }
+
+        .web-search-toggle input:checked + .toggle-track::after {
+            transform: translateX(16px);
+        }
+
+        .web-search-toggle input:checked ~ .toggle-label {
+            color: var(--primary);
+            font-weight: 600;
+        }
+
+        .web-search-toggle.unavailable .toggle-label::after {
+            content: '（MCP 未就绪）';
+            color: var(--danger);
+            font-weight: 400;
+            margin-left: 4px;
         }
 
         .send-btn {
@@ -440,8 +515,18 @@
 
         <div class="composer-wrap">
             <div class="composer">
-                <textarea id="input" rows="1" placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
-                <button class="send-btn" id="sendBtn" title="发送">↑</button>
+                <div class="composer-main">
+                    <textarea id="input" rows="1" placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
+                    <button class="send-btn" id="sendBtn" title="发送">↑</button>
+                </div>
+                <div class="composer-toolbar">
+                    <label class="web-search-toggle" id="webSearchToggleLabel" title="开启后强制挂载联网搜索 MCP">
+                        <input type="checkbox" id="webSearchToggle">
+                        <span class="toggle-track"></span>
+                        <span class="toggle-label">联网搜索</span>
+                    </label>
+                    <span style="font-size:12px;color:var(--text-secondary)">Enter 发送</span>
+                </div>
             </div>
         </div>
     </main>
@@ -453,6 +538,7 @@
     const API = '/api';
     const USER_ID_KEY = 'agentscope_user_id';
     const SESSIONS_KEY = 'agentscope_sessions';
+    const WEB_SEARCH_KEY = 'agentscope_enable_web_search';
 
     let userId = localStorage.getItem(USER_ID_KEY) || ('user-' + crypto.randomUUID().slice(0, 8));
     localStorage.setItem(USER_ID_KEY, userId);
@@ -460,6 +546,7 @@
     let currentSessionId = null;
     let streaming = false;
     let eventSource = null;
+    let webSearchAvailable = false;
 
     const messagesEl = document.getElementById('messages');
     const sessionListEl = document.getElementById('sessionList');
@@ -468,6 +555,17 @@
     const stopBtn = document.getElementById('stopBtn');
     const clearSessionBtn = document.getElementById('clearSessionBtn');
     const chatTitleEl = document.getElementById('chatTitle');
+    const webSearchToggle = document.getElementById('webSearchToggle');
+    const webSearchToggleLabel = document.getElementById('webSearchToggleLabel');
+
+    webSearchToggle.checked = localStorage.getItem(WEB_SEARCH_KEY) === 'true';
+    webSearchToggle.addEventListener('change', () => {
+        localStorage.setItem(WEB_SEARCH_KEY, webSearchToggle.checked ? 'true' : 'false');
+    });
+
+    function isWebSearchEnabled() {
+        return !!webSearchToggle.checked;
+    }
 
     // marked：GFM 表格/删除线/任务列表；不自动转义 HTML，交给 DOMPurify
     if (window.marked) {
@@ -739,7 +837,7 @@
         const assistantBubble = appendMessage('assistant', '', 'typing');
         setStreaming(true);
 
-        const url = `${API}/chat/stream?userId=${encodeURIComponent(userId)}&sessionId=${encodeURIComponent(currentSessionId)}&message=${encodeURIComponent(message)}`;
+        const url = `${API}/chat/stream?userId=${encodeURIComponent(userId)}&sessionId=${encodeURIComponent(currentSessionId)}&message=${encodeURIComponent(message)}&enableWebSearch=${isWebSearchEnabled()}`;
         eventSource = new EventSource(url);
         let content = '';
 
@@ -770,9 +868,13 @@
                 const payload = JSON.parse(e.data);
                 const intents = (payload.intents || []).join(', ') || '-';
                 const groups = (payload.activeGroups || []).join(', ') || '-';
+                const web = payload.enableWebSearch ? ' · 联网开' : '';
                 const hint = document.createElement('div');
                 hint.className = 'tool-hint';
-                hint.textContent = '🎯 意图：' + intents + ' → MCP：' + groups;
+                hint.textContent = '🎯 意图：' + intents + ' → MCP：' + groups + web;
+                if (payload.enableWebSearch && !(payload.activeGroups || []).includes('web_search')) {
+                    hint.textContent += '（警告：web_search MCP 未注册，请检查配置）';
+                }
                 assistantBubble.parentElement.insertBefore(hint, assistantBubble);
             } catch (_) {}
         });
@@ -842,6 +944,24 @@
     renderSessionList();
     showWelcome();
     syncSessionsFromServer();
+    refreshWebSearchAvailability();
+
+    async function refreshWebSearchAvailability() {
+        try {
+            const tools = await api('/tools');
+            const servers = tools.mcpServers || [];
+            webSearchAvailable = servers.some(
+                s => s.serverId === 'web_search' && s.connected
+            );
+            webSearchToggleLabel.classList.toggle('unavailable', !webSearchAvailable);
+            webSearchToggleLabel.title = webSearchAvailable
+                ? '开启后强制挂载联网搜索 MCP'
+                : 'web_search MCP 未就绪：请在 application-ai.yml 配置可用 URL 并 enabled: true 后重启';
+        } catch (err) {
+            console.warn('查询工具列表失败', err);
+            webSearchToggleLabel.classList.add('unavailable');
+        }
+    }
 </script>
 </body>
 </html>

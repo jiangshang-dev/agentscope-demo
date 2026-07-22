@@ -41,7 +41,6 @@ public class McpToolRegistrar implements SmartInitializingSingleton {
     private final HarnessAgent harnessAgent;
     private final McpToolCatalog mcpToolCatalog;
     private final MaterialAiProperties materialAiProperties;
-    private final AgentScopeDemoProperties demoProperties;
 
     private final Set<String> registeredGroupIds = Collections.synchronizedSet(new LinkedHashSet<>());
 
@@ -78,7 +77,7 @@ public class McpToolRegistrar implements SmartInitializingSingleton {
                 intents == null || intents.isEmpty()
                         ? Set.of(blankToDefault(
                                 materialAiProperties.getIntent().getFallbackIntent(),
-                                IntentType.MATERIAL))
+                                IntentType.CHAT))
                         : intents;
 
         List<String> groups = new ArrayList<>();
@@ -300,30 +299,6 @@ public class McpToolRegistrar implements SmartInitializingSingleton {
                 materialAiProperties.getMcpServers();
         if (configured != null && !configured.isEmpty()) {
             return configured;
-        }
-
-        AgentScopeDemoProperties.McpProperties legacy = demoProperties.getMcp();
-        if (legacy != null && legacy.isEnabled() && !isBlank(legacy.getUrl())) {
-            MaterialAiProperties.McpServerConfig server = new MaterialAiProperties.McpServerConfig();
-            server.setId(IntentType.MATERIAL);
-            server.setName(blankToDefault(legacy.getName(), "local-mcp"));
-            server.setUrl(legacy.getUrl());
-            server.setTransport("sse");
-            server.setEnabled(true);
-            server.setTimeoutSeconds(legacy.getTimeoutSeconds());
-            server.setIntents(List.of(IntentType.MATERIAL, IntentType.CHAT));
-            return List.of(server);
-        }
-
-        if (!isBlank(materialAiProperties.getMcpSseUrl())) {
-            MaterialAiProperties.McpServerConfig server = new MaterialAiProperties.McpServerConfig();
-            server.setId(IntentType.MATERIAL);
-            server.setName("material-mcp");
-            server.setUrl(materialAiProperties.getMcpSseUrl());
-            server.setTransport("sse");
-            server.setEnabled(true);
-            server.setIntents(List.of(IntentType.MATERIAL, IntentType.CHAT));
-            return List.of(server);
         }
         return List.of();
     }

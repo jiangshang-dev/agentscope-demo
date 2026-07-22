@@ -258,15 +258,18 @@ public class ChatService {
     /**
      * 流式对话：SSE 推送 Agent 事件，并在结束时持久化状态。
      * 发消息前先做意图识别，只激活命中意图对应的 MCP ToolGroup。
+     * enableWebSearch=true 时强制附加 web_search 意图。
      */
-    public Flux<ServerSentEvent<String>> streamChat(String userId, String sessionId, String message) {
+    public Flux<ServerSentEvent<String>> streamChat(
+            String userId, String sessionId, String message, boolean enableWebSearch) {
         String resolvedUserId = resolveUserId(userId);
         requireSessionId(sessionId);
         requireMessage(message);
 
         // 意图识别 → 激活对应 MCP（材料 / 天气 / 车票 / 天眼查 等）
         ActivationResult activation =
-                intentMcpActivator.activate(resolvedUserId, sessionId, message.trim());
+                intentMcpActivator.activate(
+                        resolvedUserId, sessionId, message.trim(), enableWebSearch);
 
         // 构建运行时上下文，sessionId 必须与 Redis 键一致
         RuntimeContext runtimeContext =
@@ -290,6 +293,7 @@ public class ChatService {
         intentPayload.put("type", "INTENT");
         intentPayload.put("intents", activation.intents());
         intentPayload.put("activeGroups", activation.activeGroups());
+        intentPayload.put("enableWebSearch", activation.enableWebSearch());
         ServerSentEvent<String> intentEvent =
                 ServerSentEvent.<String>builder()
                         .event("INTENT")

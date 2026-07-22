@@ -17,9 +17,6 @@ import org.springframework.stereotype.Component;
 @ConfigurationProperties(prefix = "material.ai")
 public class MaterialAiProperties {
 
-    /** 兼容旧配置：仅配置了 mcp-sse-url 时作为 material MCP 默认地址 */
-    private String mcpSseUrl;
-
     private IntentConfig intent = new IntentConfig();
 
     private List<McpServerConfig> mcpServers = new ArrayList<>();
@@ -31,7 +28,7 @@ public class MaterialAiProperties {
         /** 规则未命中时是否调用模型做 JSON 分类 */
         private boolean useLlm = false;
         /** 分类失败时的默认意图 */
-        private String fallbackIntent = "material";
+        private String fallbackIntent = "chat";
         /** intent -> 关键词列表（规则路由） */
         private Map<String, List<String>> keywords = new LinkedHashMap<>();
     }

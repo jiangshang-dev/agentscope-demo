@@ -1,24 +1,12 @@
 
 material:
   ai:
-    # 材料业务 MCP 默认地址（本地 sse；mcp-servers 中 material 项可引用）
-    mcp-sse-url: ${MCP_SSE_URL:http://192.168.1.70:11100/sse}
     # 意图路由：规则优先；use-llm=true 时规则未命中再走小模型 JSON 分类
     intent:
       enabled: true
       use-llm: true
-      fallback-intent: material
+      fallback-intent: chat
       keywords:
-        material:
-          - 材料
-          - 钢材
-          - 合金
-          - 牌号
-          - 抗拉强度
-          - 屈服强度
-          - 成分
-          - 拉伸
-          - 热处理
         tianyancha:
           - 工商信息
           - 查询公司
@@ -66,18 +54,8 @@ material:
           - google
           - 百度一下
     # 可扩展 MCP 清单：新增服务只加配置即可
-    # transport 说明：
-    #   - URL 以 /mcp 结尾 → streamable_http（ModelScope / 钉钉 MCP）
-    #   - URL 以 /sse 结尾 → sse
-    # 注意：部分 ModelScope 部署会失效（404 record not found），请把 enabled 设为 false
+    # transport：URL 以 /mcp 结尾 → streamable_http；以 /sse 结尾 → sse
     mcp-servers:
-      - id: material
-        name: material-mcp
-        intents: [material, chat]
-        transport: sse
-        url: ${material.ai.mcp-sse-url}
-        enabled: true
-        timeout-seconds: 60
       - id: weather
         name: weather-mcp
         intents: [weather]
@@ -91,9 +69,8 @@ material:
         name: websearch-mcp
         intents: [web_search]
         transport: streamable_http
-        url: https://mcp.api-inference.modelscope.net/bd8afbd1d7134d/mcp
-        # 远端已 404 record not found，启动前探测会自动跳过；修好 URL 后再打开
-        enabled: false
+        url: https://mcp.api-inference.modelscope.net/4cf13c5113b544/mcp
+        enabled: true
         timeout-seconds: 60
         headers:
           Authorization: Bearer sk-f6a2e842d9d04a05b7c92077f16fe0a7
