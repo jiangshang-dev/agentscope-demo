@@ -21,7 +21,14 @@ import io.agentscope.core.event.AgentEvent; // 流式事件基类
 import io.agentscope.core.event.AgentEventType; // 事件类型枚举（如 AGENT_END）
 import io.agentscope.core.event.ConfirmResult; // HITL 工具确认结果
 import io.agentscope.core.event.TextBlockDeltaEvent; // 流式文本增量事件
+import io.agentscope.core.event.ThinkingBlockDeltaEvent; // 思考增量
+import io.agentscope.core.event.ThinkingBlockEndEvent;
+import io.agentscope.core.event.ThinkingBlockStartEvent;
+import io.agentscope.core.event.ToolCallDeltaEvent; // 工具参数增量
+import io.agentscope.core.event.ToolCallEndEvent;
 import io.agentscope.core.event.ToolCallStartEvent; // 工具开始调用事件
+import io.agentscope.core.event.ToolResultEndEvent;
+import io.agentscope.core.event.ToolResultTextDeltaEvent;
 import io.agentscope.core.message.AssistantMessage; // 构造 assistant 消息写入 context
 import io.agentscope.core.message.Msg; // 消息基类
 import io.agentscope.core.message.MsgRole; // USER / ASSISTANT / TOOL 等角色
@@ -385,23 +392,48 @@ public class ChatService {
         log.info("已删除会话 userId={} sessionId={}", resolvedUserId, sessionId);
     }
 
-    /** 将 AgentScope 事件转为前端 SSE 格式 */
+    /** 将 AgentScope 事件转为前端 SSE 格式（含思考 / 工具过程） */
     private ServerSentEvent<String> toServerSentEvent(AgentEvent event) {
         Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("type", event.getType().name()); // 事件类型名
-        payload.put("id", event.getId()); // 事件 ID
+        payload.put("type", event.getType().name());
+        payload.put("id", event.getId());
 
-        if (event instanceof TextBlockDeltaEvent delta) {
-            payload.put("delta", delta.getDelta()); // 流式文本片段
+        if (event instanceof ThinkingBlockStartEvent thinkingStart) {
+            payload.put("blockId", thinkingStart.getBlockId());
+        } else if (event instanceof ThinkingBlockDeltaEvent thinkingDelta) {
+            payload.put("blockId", thinkingDelta.getBlockId());
+            payload.put("delta", thinkingDelta.getDelta());
+        } else if (event instanceof ThinkingBlockEndEvent thinkingEnd) {
+            payload.put("blockId", thinkingEnd.getBlockId());
+        } else if (event instanceof TextBlockDeltaEvent delta) {
+            payload.put("delta", delta.getDelta());
         } else if (event instanceof ToolCallStartEvent toolCall) {
-            payload.put("toolName", toolCall.getToolCallName()); // 前端显示「正在调用工具」
+            payload.put("toolCallId", toolCall.getToolCallId());
+            payload.put("toolName", toolCall.getToolCallName());
+        } else if (event instanceof ToolCallDeltaEvent toolDelta) {
+            payload.put("toolCallId", toolDelta.getToolCallId());
+            payload.put("toolName", toolDelta.getToolCallName());
+            payload.put("delta", toolDelta.getDelta());
+        } else if (event instanceof ToolCallEndEvent toolEnd) {
+            payload.put("toolCallId", toolEnd.getToolCallId());
+            payload.put("toolName", toolEnd.getToolCallName());
+        } else if (event instanceof ToolResultTextDeltaEvent resultDelta) {
+            payload.put("toolCallId", resultDelta.getToolCallId());
+            payload.put("toolName", resultDelta.getToolCallName());
+            payload.put("delta", resultDelta.getDelta());
+        } else if (event instanceof ToolResultEndEvent resultEnd) {
+            payload.put("toolCallId", resultEnd.getToolCallId());
+            payload.put("toolName", resultEnd.getToolCallName());
+            if (resultEnd.getState() != null) {
+                payload.put("state", resultEnd.getState().name());
+            }
         } else if (event.getType() == AgentEventType.AGENT_END) {
-            payload.put("done", true); // 告知前端本轮结束
+            payload.put("done", true);
         }
 
         return ServerSentEvent.<String>builder()
-                .event(event.getType().name()) // SSE event 名
-                .data(toJson(payload)) // SSE data 为 JSON 字符串
+                .event(event.getType().name())
+                .data(toJson(payload))
                 .build();
     }
 
