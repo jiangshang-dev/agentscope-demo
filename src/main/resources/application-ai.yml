@@ -1,0 +1,143 @@
+
+material:
+  ai:
+    # 意图路由：规则优先；use-llm=true 时规则未命中再走小模型 JSON 分类
+    intent:
+      enabled: true
+      use-llm: true
+      fallback-intent: material
+      keywords:
+        tianyancha:
+          - 工商信息
+          - 查询公司
+          - 查询企业
+          - 统一社会信用代码检索
+          - 企业主体识别：支持按企业名称、关键词或统一社会信用代码检索并锚定企业主体。
+          - 企业画像查询：返回工商登记、注册地址、注册资本、成立时间、经营状态、联系方式、企业标签、企业规模等信息。
+          - 股权与关系穿透：支持股东、对外投资、分支机构、实际控制人、受益所有人、集团关系和关系图谱查询。
+          - 风险与司法信息：覆盖天眼风险总览、裁判文书、立案、失信被执行、行政处罚、欠税、破产重整、司法拍卖等公开风险线索。
+          - 经营与公示信息：支持纳税信用、债券主体评级、招投标、行政许可、抽查检查、资质证书、核心团队等经营信息查询。
+          - 知识产权与创新能力：支持专利、商标、软件著作权、作品著作权、创新力评分等知识产权资产查询。
+          - 人员画像：支持企业相关人员的商业角色、任职、持股和相关风险查询。
+        love:
+          - 测算桃花星
+          - 测算配偶星
+          - 预测正缘特征与婚姻走势
+          - 分析夫妻关系质量、婚姻稳定性与家庭相处模式
+          - 测算情感模式,解析个人情感底色与深层需求，提升情感自我认知
+          - 测算互动模式：分析用户与伴侣在沟通、社交与责任分工中的互动方式，促进关系和谐。
+          - 测算伴侣特质：预测潜在伴侣的外貌、职业、家庭背景、性格与价值观，辅助用户明确择偶方向。
+        bazi:
+          - 八字
+          - 算命
+          - 婚配
+          - 姻缘
+          - 风水
+        web_12306:
+          - 查询车票
+          - 火车票
+          - 高铁票
+          - 飞机票
+        weather:
+          - 天气
+          - 气温
+          - 下雨
+          - 降雨
+          - 预报
+          - 湿度
+          - 刮风
+          - weather
+          - temperature
+        web_search:
+          - 搜索
+          - 搜一下
+          - 联网
+          - 上网查
+          - 最新消息
+          - 最新新闻
+          - 热点
+          - 查一下最新
+          - google
+          - 百度一下
+        material:
+          - 材料
+          - 钢材
+          - 合金
+          - 牌号
+          - 抗拉强度
+          - 屈服强度
+          - 成分
+          - 硬度
+          - 硬度性能
+          - 热处理
+          - 金相
+      # 可扩展 MCP 清单：新增服务只加配置即可
+    mcp-servers:
+      - id: material
+        name: material-mcp
+        intents: [material, chat]
+        transport: sse
+        url: ${material.ai.mcp-sse-url}
+        enabled: true
+        timeout-seconds: 200
+      - id: weather
+        name: weather-mcp
+        intents: [weather]
+        # DashScope 远程 MCP；未配置 DASHSCOPE_API_KEY 时会自动跳过注册
+        transport: streamable_http
+        # url: https://dashscope.aliyuncs.com/api/v1/mcps/market-cmapi00074002/sse
+        url: https://mcp.api-inference.modelscope.net/b9fcd9e0937f49/mcp
+        enabled: true
+        timeout-seconds: 60
+        headers:
+          Authorization: Bearer sk-f6a2e842d9d04a05b7c92077f16fe0a7
+      - id: web_search
+        name: websearch-mcp
+        intents: [web_search]
+        transport: streamable_http
+        #sse
+        url: https://mcp.api-inference.modelscope.net/bd8afbd1d7134d/mcp
+        enabled: true
+        timeout-seconds: 60
+        headers:
+          Authorization: Bearer sk-f6a2e842d9d04a05b7c92077f16fe0a7
+      - id: web_12306
+        name: web12306-mcp
+        intents: [web_12306]
+        transport: streamable_http
+        #sse
+        url: https://mcp.api-inference.modelscope.net/a872fd6f703e43/mcp
+        enabled: true
+        timeout-seconds: 60
+        headers:
+          Authorization: Bearer sk-f6a2e842d9d04a05b7c92077f16fe0a7
+      - id: bazi
+        name: bazi-mcp
+        intents: [bazi]
+        transport: streamable_http
+        #sse
+        url: https://mcp.api-inference.modelscope.net/6839f969732b42/mcp
+        enabled: true
+        timeout-seconds: 60
+        headers:
+          Authorization: Bearer sk-f6a2e842d9d04a05b7c92077f16fe0a7
+      - id: love
+        name: love-mcp
+        intents: [love]
+        transport: streamable_http
+        #sse
+        url: https://mcp.api-inference.modelscope.net/97a25c8b9b9540/mcp
+        enabled: true
+        timeout-seconds: 60
+        headers:
+          Authorization: Bearer sk-f6a2e842d9d04a05b7c92077f16fe0a7
+      - id: tianyancha
+        name: tianyancha-mcp
+        intents: [tianyancha]
+        transport: streamable_http
+        url: https://mcp.api-inference.modelscope.net/054b7da25f6341/mcp
+        enabled: true
+        timeout-seconds: 60
+        headers:
+          Authorization: Bearer sk-f6a2e842d9d04a05b7c92077f16fe0a7
+
