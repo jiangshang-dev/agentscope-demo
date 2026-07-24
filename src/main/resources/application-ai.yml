@@ -7,14 +7,6 @@ material:
       use-llm: true
       fallback-intent: chat
       keywords:
-        tianyancha:
-          - 工商信息
-          - 查询公司
-          - 查询企业
-          - 统一社会信用代码
-          - 企业画像
-          - 股权
-          - 天眼查
         love:
           - 测算桃花星
           - 测算配偶星
@@ -138,7 +130,7 @@ material:
         name: bazi-mcp
         intents: [bazi]
         transport: streamable_http
-        url: https://mcp.api-inference.modelscope.net/6839f969732b42/mcp
+        url: https://mcp.api-inference.modelscope.net/e2ff06390cfe42/mcp
         # 远端已 404
         enabled: true
         timeout-seconds: 60
@@ -149,16 +141,6 @@ material:
         intents: [love]
         transport: streamable_http
         url: https://mcp.api-inference.modelscope.net/97a25c8b9b9540/mcp
-        enabled: true
-        timeout-seconds: 60
-        headers:
-          Authorization: Bearer sk-f6a2e842d9d04a05b7c92077f16fe0a7
-      - id: tianyancha
-        name: tianyancha-mcp
-        intents: [tianyancha]
-        transport: streamable_http
-        url: https://mcp.api-inference.modelscope.net/054b7da25f6341/mcp
-        # 远端经常超时，默认关闭；可用时再打开
         enabled: true
         timeout-seconds: 60
         headers:

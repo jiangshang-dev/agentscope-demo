@@ -38,7 +38,6 @@ public class IntentRouter {
                     "黄历择日：今日宜忌、吉日凶日、冲煞、哪天适合结婚搬家开业；不问命盘只问日子好不好",
             IntentType.BAZI, "合婚/姻缘合盘/风水搬家运势（非单纯排盘或黄历宜忌）",
             IntentType.LOVE, "桃花/配偶星/情感测算",
-            IntentType.TIANYANCHA, "企业工商/股权/风险信息",
             IntentType.CHAT, "闲聊或与上述无关");
 
     private final MaterialAiProperties materialAiProperties;

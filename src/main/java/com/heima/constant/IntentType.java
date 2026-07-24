@@ -19,7 +19,6 @@ public final class IntentType {
     public static final String HUANGLI = "huangli";
     public static final String BAZI = "bazi";
     public static final String LOVE = "love";
-    public static final String TIANYANCHA = "tianyancha";
     public static final String CHAT = "chat";
     public static final String UNKNOWN = "unknown";
 
@@ -31,8 +30,7 @@ public final class IntentType {
             SUANMING,
             HUANGLI,
             BAZI,
-            LOVE,
-            TIANYANCHA);
+            LOVE);
 
     private IntentType() {}
 
