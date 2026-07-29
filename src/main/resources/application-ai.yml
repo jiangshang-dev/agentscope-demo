@@ -1,5 +1,4 @@
-
-material:
+agentscope:
   ai:
     # 意图路由：规则优先；use-llm=true 时规则未命中再走小模型 JSON 分类
     intent:

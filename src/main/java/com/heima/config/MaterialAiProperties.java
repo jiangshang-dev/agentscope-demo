@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
  */
 @Data
 @Component
-@ConfigurationProperties(prefix = "material.ai")
+@ConfigurationProperties(prefix = "agentscope.ai")
 public class MaterialAiProperties {
 
     private IntentConfig intent = new IntentConfig();
