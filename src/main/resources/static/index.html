@@ -391,6 +391,76 @@
             background: transparent;
         }
 
+
+        .access-bar {
+            max-width: 860px;
+            margin: 0 auto 10px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+        .access-row {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+        }
+        .access-seg {
+            display: inline-flex;
+            background: #f3f4f6;
+            border-radius: 999px;
+            padding: 3px;
+            gap: 2px;
+        }
+        .access-seg button {
+            border: none;
+            background: transparent;
+            border-radius: 999px;
+            padding: 6px 12px;
+            font-size: 13px;
+            cursor: pointer;
+            color: var(--text-secondary);
+        }
+        .access-seg button.active {
+            background: #fff;
+            color: var(--text);
+            box-shadow: 0 1px 3px rgba(0,0,0,.08);
+            font-weight: 600;
+        }
+        .access-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+        .access-actions button {
+            border: 1px solid var(--border);
+            background: #fff;
+            border-radius: 10px;
+            padding: 6px 10px;
+            font-size: 12px;
+            cursor: pointer;
+        }
+        .access-actions button.primary {
+            background: var(--primary);
+            color: #fff;
+            border-color: var(--primary);
+        }
+        .access-tip {
+            font-size: 12px;
+            color: var(--text-secondary);
+            line-height: 1.5;
+        }
+        .confirm-bar {
+            max-width: 860px;
+            margin: 0 auto 10px;
+            padding: 10px 12px;
+            border-radius: 12px;
+            background: #fff7e8;
+            border: 1px solid #ffe2b0;
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            gap: 10px;
+        }
+        .confirm-bar.show { display: flex; }
+
         .composer-toolbar {
             display: flex;
             align-items: center;
@@ -674,6 +744,28 @@
             <section class="messages" id="messages"></section>
 
             <div class="composer-wrap">
+                <div class="access-bar" id="accessBar">
+                    <div class="access-row">
+                        <div class="access-seg" id="accessSeg">
+                            <button type="button" data-scope="sandbox" class="active">📦 沙箱</button>
+                            <button type="button" data-scope="full">💻 完全访问</button>
+                            <button type="button" data-scope="restricted">🔒 受限访问</button>
+                        </div>
+                        <div class="access-actions">
+                            <button type="button" class="primary" id="pickFolderBtn">📁 选择操作目录</button>
+                            <button type="button" id="pickLocalBtn">📎 选择本地文件</button>
+                            <button type="button" id="openDirBtn">📂 打开目录</button>
+                        </div>
+                    </div>
+                    <div class="access-tip" id="accessTip">沙箱：改 workspace/docs；完成后点「打开目录」查看</div>
+                </div>
+                <div class="confirm-bar" id="confirmBar">
+                    <span>受限访问：有工具调用等待确认</span>
+                    <div style="display:flex;gap:8px;">
+                        <button type="button" class="primary" id="confirmAllowBtn" style="border:none;background:var(--primary);color:#fff;border-radius:8px;padding:6px 12px;cursor:pointer;">✅ 允许</button>
+                        <button type="button" id="confirmDenyBtn" style="border:1px solid var(--border);background:#fff;border-radius:8px;padding:6px 12px;cursor:pointer;">❌ 拒绝</button>
+                    </div>
+                </div>
                 <div class="composer">
                     <div class="composer-main">
                         <textarea id="input" rows="1" placeholder="输入消息，Enter 发送，Shift+Enter 换行"></textarea>
@@ -713,6 +805,8 @@
     const USER_ID_KEY = 'agentscope_user_id';
     const SESSIONS_KEY = 'agentscope_sessions';
     const WEB_SEARCH_KEY = 'agentscope_enable_web_search';
+    const ACCESS_SCOPE_KEY = 'agentscope_access_scope';
+    const PROJECT_DIR_KEY = 'agentscope_project_dir';
 
     let userId = localStorage.getItem(USER_ID_KEY) || ('user-' + crypto.randomUUID().slice(0, 8));
     localStorage.setItem(USER_ID_KEY, userId);
@@ -721,6 +815,10 @@
     let streaming = false;
     let eventSource = null;
     let webSearchAvailable = false;
+    let accessScope = localStorage.getItem(ACCESS_SCOPE_KEY) || 'sandbox';
+    let projectDir = localStorage.getItem(PROJECT_DIR_KEY) || '';
+    let pendingLocalFiles = [];
+    let awaitingConfirm = false;
 
     /** messageId -> { loading, steps, answer, thinkRaw, inThinkTag } */
     const messageStore = new Map();
@@ -1282,6 +1380,171 @@
         }
     }
 
+
+    const accessSeg = document.getElementById('accessSeg');
+    const accessTip = document.getElementById('accessTip');
+    const pickFolderBtn = document.getElementById('pickFolderBtn');
+    const pickLocalBtn = document.getElementById('pickLocalBtn');
+    const openDirBtn = document.getElementById('openDirBtn');
+    const confirmBar = document.getElementById('confirmBar');
+    const confirmAllowBtn = document.getElementById('confirmAllowBtn');
+    const confirmDenyBtn = document.getElementById('confirmDenyBtn');
+
+    function syncAccessUI() {
+        accessSeg.querySelectorAll('button').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.scope === accessScope);
+        });
+        const showPick = accessScope !== 'sandbox';
+        pickFolderBtn.style.display = showPick ? 'inline-flex' : 'none';
+        pickLocalBtn.style.display = showPick ? 'inline-flex' : 'none';
+        if (accessScope === 'sandbox') {
+            accessTip.textContent = '沙箱：改 workspace/docs；操作完成后点「打开目录」查看结果';
+        } else if (accessScope === 'full') {
+            accessTip.textContent = projectDir
+                ? ('完全访问：操作目录 ' + projectDir + (pendingLocalFiles.length ? ' · 另选 ' + pendingLocalFiles.length + ' 个文件' : ' · 可 list/读写整个目录'))
+                : '完全访问：请「选择操作目录」或「选择本地文件」';
+        } else {
+            accessTip.textContent = projectDir
+                ? ('受限访问：' + projectDir + ' · 写操作需确认')
+                : '受限访问：选择操作目录后，写操作需你点允许';
+        }
+    }
+
+    accessSeg.querySelectorAll('button').forEach(btn => {
+        btn.addEventListener('click', () => {
+            accessScope = btn.dataset.scope;
+            localStorage.setItem(ACCESS_SCOPE_KEY, accessScope);
+            if (accessScope === 'sandbox') {
+                pendingLocalFiles = [];
+            }
+            syncAccessUI();
+        });
+    });
+
+    pickFolderBtn.addEventListener('click', async () => {
+        try {
+            const res = await fetch(API + '/local-files/pick-folder', { method: 'POST' });
+            const json = await res.json();
+            if (json.code !== 0) throw new Error(json.message || '选择失败');
+            const data = json.data || {};
+            if (data.cancelled) {
+                alert('未选择目录');
+                return;
+            }
+            pendingLocalFiles = [];
+            projectDir = data.projectDir || '';
+            localStorage.setItem(PROJECT_DIR_KEY, projectDir);
+            syncAccessUI();
+            alert('已设操作目录\n' + projectDir + '\nAgent 可读取该目录全部文件并创建/改写');
+        } catch (e) {
+            alert('选择操作目录失败：' + (e.message || e) + '\n请确认服务运行在本机，并允许系统弹窗。');
+        }
+    });
+
+    pickLocalBtn.addEventListener('click', async () => {
+        try {
+            const res = await fetch(API + '/local-files/pick', { method: 'POST' });
+            const json = await res.json();
+            if (json.code !== 0) throw new Error(json.message || '选择失败');
+            const data = json.data || {};
+            if (data.cancelled) {
+                alert('未选择文件');
+                return;
+            }
+            pendingLocalFiles = data.files || [];
+            projectDir = data.projectDir || '';
+            localStorage.setItem(PROJECT_DIR_KEY, projectDir);
+            syncAccessUI();
+            alert('已选择 ' + pendingLocalFiles.length + ' 个文件\n目录：' + projectDir);
+        } catch (e) {
+            alert('选择本地文件失败：' + (e.message || e) + '\n请确认服务运行在本机，并允许系统弹窗。');
+        }
+    });
+
+    openDirBtn.addEventListener('click', async () => {
+        const path = accessScope === 'sandbox' ? '' : projectDir;
+        try {
+            const res = await fetch(API + '/local-files/open?path=' + encodeURIComponent(path || ''), { method: 'POST' });
+            const json = await res.json();
+            const data = json.data || {};
+            alert(data.message || (data.ok ? '已打开' : '打开失败'));
+        } catch (e) {
+            alert('打开目录失败：' + (e.message || e));
+        }
+    });
+
+    function showConfirmBar(show) {
+        awaitingConfirm = !!show;
+        confirmBar.classList.toggle('show', !!show);
+    }
+
+    async function confirmTools(confirmed) {
+        if (!currentSessionId) return;
+        if (streaming && !awaitingConfirm) return;
+        const wasAwaiting = awaitingConfirm;
+        showConfirmBar(false);
+        if (!wasAwaiting && streaming) return;
+        const messageId = appendAssistantMessageShell();
+        activeMessageId = messageId;
+        const state = messageStore.get(messageId);
+        state.loading = true;
+        updateThinkingTrigger(messageId);
+        openThinkingPanel(messageId);
+        setStreaming(true);
+        const url = `${API}/chat/confirm?userId=${encodeURIComponent(userId)}&sessionId=${encodeURIComponent(currentSessionId)}&confirmed=${confirmed}&projectDir=${encodeURIComponent(projectDir || '')}`;
+        eventSource = new EventSource(url);
+        let streamFinished = false;
+        const refreshUI = () => {
+            updateThinkingTrigger(messageId);
+            setAnswerBubble(messageId, true);
+            if (panelMessageId === messageId) renderThinkingPanel();
+            scrollToBottom();
+        };
+        const finishConfirmStream = () => {
+            if (streamFinished) return;
+            streamFinished = true;
+            state.loading = false;
+            finishThinkingSteps(state);
+            refreshUI();
+            setStreaming(false);
+            if (eventSource) { eventSource.close(); eventSource = null; }
+            accessTip.textContent = (accessTip.textContent || '') + ' · 可点「打开目录」查看结果';
+            syncAccessUI();
+        };
+        const onPayload = (raw) => {
+            let payload; try { payload = JSON.parse(raw); } catch { return; }
+            const type = payload.type;
+            if (type === 'TEXT_BLOCK_DELTA' || (payload.delta && !type)) {
+                consumeTextDelta(state, payload.delta || '');
+                state.loading = true;
+                refreshUI();
+            } else if (type === 'REQUIRE_USER_CONFIRM') {
+                showConfirmBar(true);
+                state.loading = false;
+                refreshUI();
+                setStreaming(false);
+            } else if (type === 'AGENT_END' || type === 'ERROR' || payload.done) {
+                if (type === 'ERROR') {
+                    state.answer = state.answer || ('错误：' + (payload.message || '确认失败'));
+                }
+                finishConfirmStream();
+            }
+        };
+        ['TEXT_BLOCK_DELTA','AGENT_END','ERROR','REQUIRE_USER_CONFIRM','TOOL_CALL_START','TOOL_RESULT_END'].forEach(evt => {
+            eventSource.addEventListener(evt, (e) => onPayload(e.data));
+        });
+        eventSource.onmessage = (e) => onPayload(e.data);
+        eventSource.onerror = () => {
+            if (!streamFinished) finishConfirmStream();
+        };
+    }
+
+    confirmAllowBtn.onclick = () => confirmTools(true);
+    confirmDenyBtn.onclick = () => confirmTools(false);
+
+    syncAccessUI();
+
+
     function sendMessage(text) {
         const message = (text || inputEl.value).trim();
         if (!message || streaming) return;
@@ -1312,7 +1575,11 @@
         openThinkingPanel(messageId);
         setStreaming(true);
 
-        const url = `${API}/chat/stream?userId=${encodeURIComponent(userId)}&sessionId=${encodeURIComponent(currentSessionId)}&message=${encodeURIComponent(message)}&enableWebSearch=${isWebSearchEnabled()}`;
+        const filesParam = pendingLocalFiles.length ? pendingLocalFiles.join(',') : '';
+        const url = `${API}/chat/stream?userId=${encodeURIComponent(userId)}&sessionId=${encodeURIComponent(currentSessionId)}&message=${encodeURIComponent(message)}&enableWebSearch=${isWebSearchEnabled()}&accessScope=${encodeURIComponent(accessScope)}&projectDir=${encodeURIComponent(projectDir || '')}&localFiles=${encodeURIComponent(filesParam)}`;
+        // 发送后清空待选文件（目录保留）
+        pendingLocalFiles = [];
+        syncAccessUI();
         eventSource = new EventSource(url);
 
         const refreshUI = () => {
@@ -1406,6 +1673,22 @@
             } else if (payload.delta && !type) {
                 consumeTextDelta(state, payload.delta);
                 refreshUI();
+            } else if (type === 'REQUIRE_USER_CONFIRM' || payload.needConfirm) {
+                const names = (payload.tools || []).map(t => t.name).filter(Boolean).join(', ');
+                upsertToolStep(state, 'confirm-' + Date.now(), names || '工具', {
+                    content: '等待确认：' + (names || '写操作'),
+                    status: 'running'
+                });
+                showConfirmBar(true);
+                state.loading = false;
+                refreshUI();
+                // 不 finishStream：等用户点允许/拒绝
+                if (eventSource) {
+                    eventSource.close();
+                    eventSource = null;
+                }
+                streamFinished = true;
+                setStreaming(false);
             } else if (payload.done || type === 'AGENT_END') {
                 finishStream();
             }
@@ -1418,7 +1701,7 @@
             'TEXT_BLOCK_DELTA', 'TEXT_BLOCK_START', 'TEXT_BLOCK_END',
             'TOOL_CALL_START', 'TOOL_CALL_DELTA', 'TOOL_CALL_END',
             'TOOL_RESULT_START', 'TOOL_RESULT_TEXT_DELTA', 'TOOL_RESULT_END',
-            'AGENT_END', 'ERROR'
+            'REQUIRE_USER_CONFIRM', 'AGENT_END', 'ERROR'
         ].forEach(name => {
             eventSource.addEventListener(name, (e) => {
                 if (name === 'INTENT') {
@@ -1435,6 +1718,10 @@
                     } catch (_) {}
                     return;
                 }
+                if (name === 'REQUIRE_USER_CONFIRM') {
+                    onPayload(e.data);
+                    return;
+                }
                 if (name === 'ERROR') {
                     try {
                         const payload = JSON.parse(e.data);
@@ -1446,6 +1733,18 @@
                     return;
                 }
                 if (name === 'AGENT_END') {
+                    if (awaitingConfirm) {
+                        // 受限模式：AGENT_END 可能先于确认条；保持确认条
+                        state.loading = false;
+                        refreshUI();
+                        setStreaming(false);
+                        if (eventSource) {
+                            eventSource.close();
+                            eventSource = null;
+                        }
+                        streamFinished = true;
+                        return;
+                    }
                     finishStream();
                     return;
                 }
@@ -1480,6 +1779,10 @@
             setAnswerBubble(messageId, false);
             if (panelMessageId === messageId) renderThinkingPanel();
             setStreaming(false);
+            if (!awaitingConfirm) {
+                accessTip.textContent = (accessTip.textContent || '').replace(/ · 可点「打开目录」查看结果/g, '')
+                    + ' · 可点「打开目录」查看结果';
+            }
             syncSessionsFromServer();
         }
     }

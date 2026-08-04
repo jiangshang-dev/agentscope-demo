@@ -74,8 +74,25 @@ public class ChatController {
             @RequestParam("sessionId") String sessionId,
             @RequestParam("message") String message,
             @RequestParam(value = "enableWebSearch", defaultValue = "false")
-                    boolean enableWebSearch) {
-        return chatService.streamChat(userId, sessionId, message, enableWebSearch);
+                    boolean enableWebSearch,
+            @RequestParam(value = "accessScope", defaultValue = "sandbox") String accessScope,
+            @RequestParam(value = "projectDir", required = false) String projectDir,
+            @RequestParam(value = "localFiles", required = false) String localFiles) {
+        return chatService.streamChat(
+                userId, sessionId, message, enableWebSearch, accessScope, projectDir, localFiles);
+    }
+
+    /**
+     * GET /api/chat/confirm
+     * 受限访问下确认/拒绝挂起的工具调用，并继续流式回复（EventSource 仅支持 GET）。
+     */
+    @GetMapping(value = "/chat/confirm", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
+    public Flux<ServerSentEvent<String>> confirmChat(
+            @RequestParam("userId") String userId,
+            @RequestParam("sessionId") String sessionId,
+            @RequestParam(value = "confirmed", defaultValue = "true") boolean confirmed,
+            @RequestParam(value = "projectDir", required = false) String projectDir) {
+        return chatService.confirmPendingTools(userId, sessionId, confirmed, projectDir);
     }
 
     /**

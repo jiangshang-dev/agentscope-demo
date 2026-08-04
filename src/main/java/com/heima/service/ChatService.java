@@ -1,6 +1,8 @@
 package com.heima.service; // 声明当前类所在的包，便于 Spring 扫描与组织代码
 
 // ========== 项目内依赖：配置、DTO、展示历史模型 ==========
+import com.heima.access.AccessScope;
+import com.heima.access.WorkRootContext;
 import com.heima.config.AgentScopeDemoProperties; // 读取 application.yml 中的 workspace、agentName 等配置
 import com.heima.dto.ChatDtos.ChatHistoryResult; // 历史查询 API 的返回体
 import com.heima.dto.ChatDtos.ChatMessageVo; // 单条聊天消息（role + content）
@@ -20,6 +22,7 @@ import io.agentscope.core.agent.RuntimeContext; // 携带 userId + sessionId，�
 import io.agentscope.core.event.AgentEvent; // 流式事件基类
 import io.agentscope.core.event.AgentEventType; // 事件类型枚举（如 AGENT_END）
 import io.agentscope.core.event.ConfirmResult; // HITL 工具确认结果
+import io.agentscope.core.event.RequireUserConfirmEvent; // 受限访问待确认
 import io.agentscope.core.event.TextBlockDeltaEvent; // 流式文本增量事件
 import io.agentscope.core.event.ThinkingBlockDeltaEvent; // 思考增量
 import io.agentscope.core.event.ThinkingBlockEndEvent;
@@ -45,7 +48,8 @@ import io.agentscope.harness.agent.HarnessAgent; // AgentScope 2.0 封装 Agent�
 import java.io.BufferedReader; // 按行读取 JSONL 归档文件
 import java.nio.charset.StandardCharsets; // 统一 UTF-8 编码
 import java.nio.file.Files; // 判断文件是否存在
-import java.nio.file.Path; // 拼接 workspace 下的 session 路径
+import java.nio.file.Path;
+import java.util.Arrays; // 拼接 workspace 下的 session 路径
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap; // SSE payload 保持字段顺序
@@ -104,6 +108,9 @@ public class ChatService {
 
     /** 意图识别 → 激活对应 MCP ToolGroup */
     private final IntentMcpActivator intentMcpActivator;
+
+    /** 本机文件选择 / 工作根解析 */
+    private final LocalFileService localFileService;
 
     /**
      * 进行中的流式会话缓冲表。
@@ -267,24 +274,49 @@ public class ChatService {
      * enableWebSearch=true 时强制附加 web_search 意图。
      */
     public Flux<ServerSentEvent<String>> streamChat(
-            String userId, String sessionId, String message, boolean enableWebSearch) {
+            String userId,
+            String sessionId,
+            String message,
+            boolean enableWebSearch) {
+        return streamChat(userId, sessionId, message, enableWebSearch, "sandbox", null, null);
+    }
+
+    public Flux<ServerSentEvent<String>> streamChat(
+            String userId,
+            String sessionId,
+            String message,
+            boolean enableWebSearch,
+            String accessScope,
+            String projectDir,
+            String localFiles) {
         String resolvedUserId = resolveUserId(userId);
         requireSessionId(sessionId);
         requireMessage(message);
 
+        AccessScope scope = AccessScope.from(accessScope);
+        List<String> files = parseLocalFiles(localFiles);
+        Path workRoot = localFileService.resolveWorkRoot(scope, projectDir);
+        WorkRootContext.set(resolvedUserId, sessionId, scope, workRoot, files);
+
         // 意图识别 → 激活对应 MCP（材料 / 天气 / 车票 / 天眼查 等）
         ActivationResult activation = intentMcpActivator.activate(resolvedUserId, sessionId, message.trim(), enableWebSearch);
 
-        log.info("意图识别结果: {}", activation);
+        log.info("意图识别结果: {} accessScope={} workRoot={}", activation, scope, workRoot);
         // 构建运行时上下文，sessionId 必须与 Redis 键一致
         RuntimeContext runtimeContext = RuntimeContext.builder().userId(resolvedUserId).sessionId(sessionId).build();
 
-        // 旧会话可能残留 DEFAULT 权限模式，改为 BYPASS 避免 MCP 工具 HITL 卡住
-        harnessAgent.setPermissionMode(runtimeContext, PermissionMode.BYPASS);
+        // 受限访问：DEFAULT（写工具需确认）；沙箱/完全访问：BYPASS
+        if (scope == AccessScope.RESTRICTED) {
+            harnessAgent.setPermissionMode(runtimeContext, PermissionMode.DEFAULT);
+        } else {
+            harnessAgent.setPermissionMode(runtimeContext, PermissionMode.BYPASS);
+        }
 
-        // 若有 ASKING 状态工具，自动附带 ConfirmResult 恢复执行
-        UserMessage userMessage = buildUserMessage(resolvedUserId, sessionId, message.trim());
-        // 用户消息立即写入 display_history，保证 UI 历史不丢
+        String enriched = enrichMessageWithWorkRoot(message.trim(), scope, workRoot, files);
+        // 受限模式不自动确认挂起工具；其它模式可自动确认以免卡住
+        UserMessage userMessage =
+                buildUserMessage(resolvedUserId, sessionId, enriched, scope != AccessScope.RESTRICTED);
+        // 用户消息立即写入 display_history，保证 UI 历史不丢（存原文，不含系统附加）
         appendDisplayMessage(resolvedUserId, sessionId, "user", message.trim());
 
         // 为本轮流式创建缓冲，用于停止时补存 assistant 片段
@@ -298,6 +330,8 @@ public class ChatService {
         intentPayload.put("intents", activation.intents());
         intentPayload.put("activeGroups", activation.activeGroups());
         intentPayload.put("enableWebSearch", activation.enableWebSearch());
+        intentPayload.put("workRoot", workRoot.toString());
+        intentPayload.put("accessScope", scope.name());
         ServerSentEvent<String> intentEvent =
                 ServerSentEvent.<String>builder()
                         .event("INTENT")
@@ -350,6 +384,74 @@ public class ChatService {
                                 persistAgentState(resolvedUserId, sessionId, signal.name());
                             } finally {
                                 activeStreamBuffers.remove(bufferKey); // 防止内存泄漏
+                                // 工作根保留到确认续写；会话删除时再清
+                            }
+                        });
+    }
+
+    /**
+     * 确认/拒绝受限访问下挂起的工具调用，并继续流式输出。
+     */
+    public Flux<ServerSentEvent<String>> confirmPendingTools(
+            String userId, String sessionId, boolean confirmed, String projectDir) {
+        String resolvedUserId = resolveUserId(userId);
+        requireSessionId(sessionId);
+        RuntimeContext runtimeContext =
+                RuntimeContext.builder().userId(resolvedUserId).sessionId(sessionId).build();
+        List<ConfirmResult> pending = collectPendingConfirmResults(resolvedUserId, sessionId, confirmed);
+        if (pending.isEmpty()) {
+            return Flux.just(
+                    ServerSentEvent.<String>builder()
+                            .event("ERROR")
+                            .data(toJson(Map.of("message", "当前没有待确认的工具调用")))
+                            .build());
+        }
+        WorkRootContext.Snapshot existing = WorkRootContext.get(resolvedUserId, sessionId);
+        Path workRoot =
+                existing != null && existing.root() != null
+                        ? existing.root()
+                        : localFileService.resolveWorkRoot(AccessScope.RESTRICTED, projectDir);
+        AccessScope scope = existing != null ? existing.scope() : AccessScope.RESTRICTED;
+        WorkRootContext.set(resolvedUserId, sessionId, scope, workRoot, List.of());
+        harnessAgent.setPermissionMode(runtimeContext, PermissionMode.DEFAULT);
+        String text = confirmed ? "用户已允许本次工具调用，请继续完成。" : "用户已拒绝本次工具调用。";
+        UserMessage userMessage =
+                UserMessage.builder()
+                        .textContent(text)
+                        .metadata(Map.of(Msg.METADATA_CONFIRM_RESULTS, pending))
+                        .build();
+        appendDisplayMessage(resolvedUserId, sessionId, "user", confirmed ? "允许工具调用" : "拒绝工具调用");
+        String bufferKey = toStreamKey(resolvedUserId, sessionId);
+        StreamSessionBuffer buffer = new StreamSessionBuffer();
+        activeStreamBuffers.put(bufferKey, buffer);
+        return harnessAgent
+                .streamEvents(userMessage, runtimeContext)
+                .doOnNext(
+                        event -> {
+                            if (event instanceof TextBlockDeltaEvent delta && delta.getDelta() != null) {
+                                buffer.append(delta.getDelta());
+                            }
+                            if (event.getType() == AgentEventType.AGENT_END) {
+                                buffer.markCompleted();
+                            }
+                        })
+                .map(this::toServerSentEvent)
+                .onErrorResume(
+                        error ->
+                                Flux.just(
+                                        ServerSentEvent.<String>builder()
+                                                .event("ERROR")
+                                                .data(toJson(Map.of("message", error.getMessage())))
+                                                .build()))
+                .doFinally(
+                        signal -> {
+                            try {
+                                flushPartialAssistantReply(resolvedUserId, sessionId, buffer);
+                                appendDisplayAssistantFromBuffer(resolvedUserId, sessionId, buffer);
+                                stripInterruptRecoveryMessage(resolvedUserId, sessionId);
+                                persistAgentState(resolvedUserId, sessionId, signal.name());
+                            } finally {
+                                activeStreamBuffers.remove(bufferKey);
                             }
                         });
     }
@@ -386,6 +488,7 @@ public class ChatService {
             // 无进行中的 call 时 interrupt 可能无效，忽略即可
         }
         agentStateStore.delete(resolvedUserId, sessionId); // 删除 agent_state + display_history 等
+        WorkRootContext.clear(resolvedUserId, sessionId);
         log.info("已删除会话 userId={} sessionId={}", resolvedUserId, sessionId);
     }
 
@@ -441,6 +544,20 @@ public class ChatService {
                     resultEnd.getToolCallName(),
                     resultEnd.getToolCallId(),
                     resultEnd.getState());
+        } else if (event instanceof RequireUserConfirmEvent confirmEvent) {
+            List<Map<String, Object>> tools = new ArrayList<>();
+            if (confirmEvent.getToolCalls() != null) {
+                for (ToolUseBlock block : confirmEvent.getToolCalls()) {
+                    Map<String, Object> item = new LinkedHashMap<>();
+                    item.put("id", block.getId());
+                    item.put("name", block.getName());
+                    tools.add(item);
+                }
+            }
+            payload.put("tools", tools);
+            payload.put("replyId", confirmEvent.getReplyId());
+            payload.put("needConfirm", true);
+            log.info("等待用户确认工具调用 count={}", tools.size());
         } else if (event.getType() == AgentEventType.AGENT_END) {
             payload.put("done", true);
         }
@@ -770,8 +887,12 @@ public class ChatService {
      * 构造发给 Agent 的 UserMessage。
      * 若上次 HITL 有 ASKING 工具未确认，自动附带 ConfirmResult(true) 恢复。
      */
-    private UserMessage buildUserMessage(String userId, String sessionId, String text) {
-        List<ConfirmResult> pendingConfirms = collectPendingConfirmResults(userId, sessionId);
+    private UserMessage buildUserMessage(
+            String userId, String sessionId, String text, boolean autoConfirm) {
+        if (!autoConfirm) {
+            return new UserMessage(text);
+        }
+        List<ConfirmResult> pendingConfirms = collectPendingConfirmResults(userId, sessionId, true);
         if (pendingConfirms.isEmpty()) {
             return new UserMessage(text); // 普通用户消息
         }
@@ -784,6 +905,37 @@ public class ChatService {
                 .textContent(text)
                 .metadata(Map.of(Msg.METADATA_CONFIRM_RESULTS, pendingConfirms)) // AgentScope 约定 key
                 .build();
+    }
+
+    private String enrichMessageWithWorkRoot(
+            String message, AccessScope scope, Path workRoot, List<String> files) {
+        StringBuilder sb = new StringBuilder(message);
+        sb.append("\n\n[本地文件访问]\n");
+        sb.append("- 访问范围: ").append(scope.label()).append(" (").append(scope.name()).append(")\n");
+        sb.append("- 当前工作根: ").append(workRoot).append("\n");
+        sb.append("- 规则: 所有 list/read/write 必须相对该工作根；可遍历目录内文件并新建；写完后告诉用户打开该目录查看。\n");
+        if (scope == AccessScope.SANDBOX) {
+            sb.append("- 沙箱输出目录即上述工作根（workspace/docs）。\n");
+        } else {
+            sb.append("- 当前工作根是用户选定的操作目录，请直接在该目录内读取/改写/创建文件。\n");
+        }
+        if (files != null && !files.isEmpty()) {
+            sb.append("- 本轮选中的本机文件:\n");
+            for (String f : files) {
+                sb.append("  - ").append(f).append("\n");
+            }
+        }
+        return sb.toString();
+    }
+
+    private List<String> parseLocalFiles(String localFiles) {
+        if (localFiles == null || localFiles.isBlank()) {
+            return List.of();
+        }
+        return Arrays.stream(localFiles.split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .toList();
     }
 
     /** 显式调用 saveAgentState 写入 Redis */
@@ -907,7 +1059,8 @@ public class ChatService {
     }
 
     /** 扫描 context 中 ASKING 状态工具，生成自动 ConfirmResult */
-    private List<ConfirmResult> collectPendingConfirmResults(String userId, String sessionId) {
+    private List<ConfirmResult> collectPendingConfirmResults(
+            String userId, String sessionId, boolean confirmed) {
         Optional<AgentState> stateOpt =
                 agentStateStore.get(userId, sessionId, AGENT_STATE_KEY, AgentState.class);
         if (stateOpt.isEmpty() || stateOpt.get().getContext() == null) {
@@ -921,7 +1074,7 @@ public class ChatService {
             }
             for (ToolUseBlock block : msg.getContentBlocks(ToolUseBlock.class)) {
                 if (block.getState() == ToolCallState.ASKING) {
-                    results.add(new ConfirmResult(true, block)); // true = 用户确认执行
+                    results.add(new ConfirmResult(confirmed, block));
                 }
             }
         }

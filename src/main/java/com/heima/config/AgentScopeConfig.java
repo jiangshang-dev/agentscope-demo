@@ -1,5 +1,6 @@
 package com.heima.config; // 配置类所在包
 
+import com.heima.tools.LocalFileTools;
 import com.heima.tools.WeatherTool; // 本地示例工具：查天气
 import com.fasterxml.jackson.databind.ObjectMapper; // Spring Boot 4 需手动注册 Jackson
 import io.agentscope.core.model.Model; // AgentScope 模型接口
@@ -79,6 +80,7 @@ public class AgentScopeConfig {
     public Toolkit toolkit() {
         Toolkit toolkit = new Toolkit();
         toolkit.registerTool(new WeatherTool()); // 注册本地天气工具
+        toolkit.registerTool(new LocalFileTools()); // 本地文件读写（沙箱/项目目录）
         return toolkit;
     }
 
