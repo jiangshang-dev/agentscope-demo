@@ -917,13 +917,15 @@ public class ChatService {
         if (scope == AccessScope.SANDBOX) {
             sb.append("- 沙箱输出目录即上述工作根（workspace/docs）。\n");
         } else {
-            sb.append("- 当前工作根是用户选定的操作目录，请直接在该目录内读取/改写/创建文件。\n");
+            sb.append("- 当前工作根是用户选定的操作目录。请先用 list_files(path=\".\", recursive=true) 了解结构，再读/写/新建。\n");
         }
         if (files != null && !files.isEmpty()) {
-            sb.append("- 本轮选中的本机文件:\n");
+            sb.append("- 本轮额外选中的本机文件（仍在工作根内操作）:\n");
             for (String f : files) {
                 sb.append("  - ").append(f).append("\n");
             }
+        } else if (scope != AccessScope.SANDBOX) {
+            sb.append("- 用户未指定单个文件：请把整个操作目录作为工作区处理。\n");
         }
         return sb.toString();
     }

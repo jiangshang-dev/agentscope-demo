@@ -755,6 +755,7 @@
                             <button type="button" class="primary" id="pickFolderBtn">📁 选择操作目录</button>
                             <button type="button" id="pickLocalBtn">📎 选择本地文件</button>
                             <button type="button" id="openDirBtn">📂 打开目录</button>
+                            <button type="button" id="clearDirBtn" title="清除已选操作目录">清除目录</button>
                         </div>
                     </div>
                     <div class="access-tip" id="accessTip">沙箱：改 workspace/docs；完成后点「打开目录」查看</div>
@@ -1386,6 +1387,7 @@
     const pickFolderBtn = document.getElementById('pickFolderBtn');
     const pickLocalBtn = document.getElementById('pickLocalBtn');
     const openDirBtn = document.getElementById('openDirBtn');
+    const clearDirBtn = document.getElementById('clearDirBtn');
     const confirmBar = document.getElementById('confirmBar');
     const confirmAllowBtn = document.getElementById('confirmAllowBtn');
     const confirmDenyBtn = document.getElementById('confirmDenyBtn');
@@ -1397,16 +1399,17 @@
         const showPick = accessScope !== 'sandbox';
         pickFolderBtn.style.display = showPick ? 'inline-flex' : 'none';
         pickLocalBtn.style.display = showPick ? 'inline-flex' : 'none';
+        clearDirBtn.style.display = showPick && projectDir ? 'inline-flex' : 'none';
         if (accessScope === 'sandbox') {
             accessTip.textContent = '沙箱：改 workspace/docs；操作完成后点「打开目录」查看结果';
         } else if (accessScope === 'full') {
             accessTip.textContent = projectDir
-                ? ('完全访问：操作目录 ' + projectDir + (pendingLocalFiles.length ? ' · 另选 ' + pendingLocalFiles.length + ' 个文件' : ' · 可 list/读写整个目录'))
-                : '完全访问：请「选择操作目录」或「选择本地文件」';
+                ? ('完全访问：操作目录 ' + projectDir + (pendingLocalFiles.length ? ' · 另选 ' + pendingLocalFiles.length + ' 个文件' : ' · Agent 可 list/读写整个目录'))
+                : '完全访问：点「选择操作目录」设工作根（可列全目录并创建改写），或「选择本地文件」';
         } else {
             accessTip.textContent = projectDir
                 ? ('受限访问：' + projectDir + ' · 写操作需确认')
-                : '受限访问：选择操作目录后，写操作需你点允许';
+                : '受限访问：先「选择操作目录」，写操作需你点允许';
         }
     }
 
@@ -1471,6 +1474,13 @@
         } catch (e) {
             alert('打开目录失败：' + (e.message || e));
         }
+    });
+
+    clearDirBtn.addEventListener('click', () => {
+        projectDir = '';
+        pendingLocalFiles = [];
+        localStorage.removeItem(PROJECT_DIR_KEY);
+        syncAccessUI();
     });
 
     function showConfirmBar(show) {

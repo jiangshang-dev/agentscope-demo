@@ -14,10 +14,12 @@ agentscope:
     # 本地 vLLM / OpenAI 兼容推理服务
     llm:
 #      base-url: ${LLM_BASE_URL:http://192.168.1.13:1234/v1}
-      base-url: ${LLM_BASE_URL:https://api.deepseek.com/v1}
-      model-name: ${LLM_MODEL_NAME:deepseek-v4-pro}
+      base-url: ${LLM_BASE_URL:https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1}
+      model-name: ${LLM_MODEL_NAME:qwen3.8-max}
+#      model-name: ${LLM_MODEL_NAME:deepseek-v4-pro}
 #      model-name: ${LLM_MODEL_NAME:google/gemma-4-26b-a4b-qat}
-      api-key: ${LLM_API_KEY:sk-ce0963f1d30148f79ef52959dbdb989e}
+      api-key: ${LLM_API_KEY:sk-sp-H.XMLRH.mFVb.MEQCICjGt-srf1FrcKcmADfmt-5E1MqQ77DGwOqm7wK9E2vFAiAV7lXFpRO5ZhOH1Kx6zCcb_ZOLlEl4mrUECvpXInQkJQ}
+#      api-key: ${LLM_API_KEY:sk-ce0963f1d30148f79ef52959dbdb989e}
       stream: true
     agent-name: assistant
     sys-prompt: |
@@ -25,8 +27,8 @@ agentscope:
       你能记住用户在对话中分享的信息，并在后续轮次中自然引用。
       回答简洁清晰，使用中文。
       当用户询问天气、车票、企业工商、联网搜索等专业问题时，优先调用当前已激活的 MCP 工具查询，不要只搜索本地 memory 或文件。
-      处理本地文件时：严格遵守消息中的「当前工作根」；用 list_files / read_text_file / write_text_file / append_text_file / create_folder。
-      沙箱模式只改 workspace/docs；完全/受限访问改用户项目目录内文件。
+      处理本地文件时：严格遵守消息中的「当前工作根」；用 list_files（可 recursive/pattern）/ read_text_file / write_text_file / append_text_file / create_folder。
+      沙箱模式只改 workspace/docs；完全/受限访问改用户选定的操作目录（可列出目录内全部文件并创建、改写）。
       每次写文件或建目录后，必须明确告诉用户打开该文件夹查看结果。
     workspace: ${AGENTSCOPE_WORKSPACE:./.agentscope/workspace}
     redis:

@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.PathMatcher;
 import java.nio.file.StandardOpenOption;
 import java.util.Comparator;
 import java.util.List;
@@ -31,21 +32,51 @@ public class LocalFileTools implements RuntimeContextAware {
         this.runtimeContext = runtimeContext;
     }
 
-    @Tool(name = "list_files", description = "列出当前工作根下的文件与文件夹。path 相对工作根，默认 .")
+    @Tool(
+            name = "list_files",
+            description = "列出工作根下的文件与文件夹。支持递归与 glob。"
+                    + " path 相对工作根（默认 .）；pattern 如 *、*.md、**/*；recursive=true 时递归子目录。")
     public String listFiles(
-            @ToolParam(name = "path", description = "相对工作根的子路径，默认 .") String path) {
+            @ToolParam(name = "path", description = "相对工作根的子路径，默认 .") String path,
+            @ToolParam(name = "pattern", description = "glob 模式，默认 *；递归可用 **/* 或 *.java") String pattern,
+            @ToolParam(name = "recursive", description = "是否递归子目录，默认 false") Boolean recursive) {
         try {
             Path dir = resolve(blankToDot(path));
             if (!Files.isDirectory(dir)) {
                 return "不是目录: " + display(dir);
             }
-            try (Stream<Path> stream = Files.list(dir)) {
+            String glob = (pattern == null || pattern.isBlank()) ? "*" : pattern.trim();
+            boolean deep = Boolean.TRUE.equals(recursive) || glob.contains("**/");
+            Stream<Path> stream = deep ? Files.walk(dir) : Files.list(dir);
+            try (stream) {
+                PathMatcher matcher = dir.getFileSystem().getPathMatcher("glob:" + glob);
                 String body = stream
-                        .sorted(Comparator.comparing(p -> p.getFileName().toString()))
-                        .limit(200)
-                        .map(p -> (Files.isDirectory(p) ? "[D] " : "[F] ") + p.getFileName())
+                        .filter(p -> !p.equals(dir))
+                        .filter(p -> {
+                            Path name = p.getFileName();
+                            if (name != null && name.toString().startsWith(".")) {
+                                return false;
+                            }
+                            // 相对 dir 做匹配；简单 * 时匹配文件名
+                            Path rel = dir.relativize(p);
+                            if (glob.contains("/") || glob.contains("**")) {
+                                return matcher.matches(rel) || matcher.matches(rel.getFileName());
+                            }
+                            return matcher.matches(rel.getFileName() == null ? rel : rel.getFileName());
+                        })
+                        .sorted(Comparator.comparing(p -> dir.relativize(p).toString()))
+                        .limit(400)
+                        .map(p -> {
+                            String rel = dir.relativize(p).toString().replace('\\', '/');
+                            return (Files.isDirectory(p) ? "[D] " : "[F] ") + rel;
+                        })
                         .collect(Collectors.joining("\n"));
-                return "工作根: " + root() + "\n目录: " + display(dir) + "\n" + (body.isBlank() ? "(空)" : body);
+                return "工作根: " + root()
+                        + "\n目录: " + display(dir)
+                        + "\npattern=" + glob
+                        + (deep ? " recursive" : "")
+                        + "\n"
+                        + (body.isBlank() ? "(空)" : body);
             }
         } catch (Exception e) {
             return "失败: " + e.getMessage();
