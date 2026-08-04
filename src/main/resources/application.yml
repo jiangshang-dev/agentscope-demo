@@ -17,7 +17,7 @@ agentscope:
       base-url: ${LLM_BASE_URL:https://api.deepseek.com/v1}
       model-name: ${LLM_MODEL_NAME:deepseek-v4-pro}
 #      model-name: ${LLM_MODEL_NAME:google/gemma-4-26b-a4b-qat}
-      api-key: ${LLM_API_KEY:sk-0aeb2f37f64042ada7415547e807cb23}
+      api-key: ${LLM_API_KEY:sk-ce0963f1d30148f79ef52959dbdb989e}
       stream: true
     agent-name: assistant
     sys-prompt: |

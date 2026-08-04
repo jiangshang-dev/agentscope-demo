@@ -125,42 +125,42 @@ agentscope:
         timeout-seconds: 60
         headers:
           Authorization: Bearer sk-f6a2e842d9d04a05b7c92077f16fe0a7
-      - id: bazi
-        name: bazi-mcp
-        intents: [bazi]
-        transport: streamable_http
-        url: https://mcp.api-inference.modelscope.net/e2ff06390cfe42/mcp
-        # 远端已 404
-        enabled: true
-        timeout-seconds: 60
-        headers:
-          Authorization: Bearer sk-f6a2e842d9d04a05b7c92077f16fe0a7
-      - id: love
-        name: love-mcp
-        intents: [love]
-        transport: streamable_http
-        url: https://mcp.api-inference.modelscope.net/97a25c8b9b9540/mcp
-        enabled: true
-        timeout-seconds: 60
-        headers:
-          Authorization: Bearer sk-f6a2e842d9d04a05b7c92077f16fe0a7
-      - id: huangli
-        name: huangli-mcp
-        intents: [ huangli ]
-        transport: sse
-        url: https://andyzengh-luner-info1.ms.show/gradio_api/mcp/sse
-        # 远端经常超时，默认关闭；可用时再打开
-        enabled: true
-        timeout-seconds: 60
-        headers:
-          Authorization: Bearer sk-f6a2e842d9d04a05b7c92077f16fe0a7
-      - id: suanming
-        name: suanming-mcp
-        intents: [ suanming ]
-        transport: streamable_http
-        url: https://mcp.api-inference.modelscope.net/ca8bed0a5f1741/mcp
-        # 远端已 404
-        enabled: true
-        timeout-seconds: 60
-        headers:
-          Authorization: Bearer sk-f6a2e842d9d04a05b7c92077f16fe0a7
+#      - id: bazi
+#        name: bazi-mcp
+#        intents: [bazi]
+#        transport: streamable_http
+#        url: https://mcp.api-inference.modelscope.net/e2ff06390cfe42/mcp
+#        # 远端已 404
+#        enabled: true
+#        timeout-seconds: 60
+#        headers:
+#          Authorization: Bearer sk-f6a2e842d9d04a05b7c92077f16fe0a7
+#      - id: love
+#        name: love-mcp
+#        intents: [love]
+#        transport: streamable_http
+#        url: https://mcp.api-inference.modelscope.net/97a25c8b9b9540/mcp
+#        enabled: true
+#        timeout-seconds: 60
+#        headers:
+#          Authorization: Bearer sk-f6a2e842d9d04a05b7c92077f16fe0a7
+#      - id: huangli
+#        name: huangli-mcp
+#        intents: [ huangli ]
+#        transport: sse
+#        url: https://andyzengh-luner-info1.ms.show/gradio_api/mcp/sse
+#        # 远端经常超时，默认关闭；可用时再打开
+#        enabled: true
+#        timeout-seconds: 60
+#        headers:
+##          Authorization: Bearer sk-f6a2e842d9d04a05b7c92077f16fe0a7
+#      - id: suanming
+#        name: suanming-mcp
+#        intents: [ suanming ]
+#        transport: streamable_http
+#        url: https://mcp.api-inference.modelscope.net/ca8bed0a5f1741/mcp
+#        # 远端已 404
+#        enabled: true
+#        timeout-seconds: 60
+#        headers:
+#          Authorization: Bearer sk-f6a2e842d9d04a05b7c92077f16fe0a7
