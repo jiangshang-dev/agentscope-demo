@@ -12,6 +12,7 @@ import java.util.Set;
  */
 public final class IntentType {
 
+    public static final String MATERIAL = "material";
     public static final String WEATHER = "weather";
     public static final String WEB_SEARCH = "web_search";
     public static final String WEB_12306 = "web_12306";
@@ -24,6 +25,7 @@ public final class IntentType {
 
     /** 业务意图（不含 chat/unknown），供 LLM 分类与校验 */
     public static final List<String> ALL_BUSINESS = List.of(
+            MATERIAL,
             WEATHER,
             WEB_SEARCH,
             WEB_12306,

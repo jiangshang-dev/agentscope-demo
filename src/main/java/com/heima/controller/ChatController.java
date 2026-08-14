@@ -5,6 +5,7 @@ import com.heima.dto.ChatDtos.ChatHistoryResult;
 import com.heima.dto.ChatDtos.SessionCreateResult;
 import com.heima.dto.ChatDtos.SessionVo;
 import com.heima.dto.ChatDtos.StopChatRequest; // 停止对话请求体
+import com.heima.dto.ChatDtos.TruncateChatRequest; // 截断历史后重新对话
 import com.heima.service.ChatService; // 业务逻辑层
 import java.util.List;
 import lombok.RequiredArgsConstructor; // 构造器注入 ChatService
@@ -85,6 +86,18 @@ public class ChatController {
     @PostMapping("/chat/stop")
     public ApiResponse<Void> stopChat(@RequestBody StopChatRequest request) {
         chatService.stopChat(request.getUserId(), request.getSessionId());
+        return ApiResponse.ok(null);
+    }
+
+    /**
+     * POST /api/chat/truncate
+     * 截断会话历史：只保留 keepCount 条展示消息，并同步裁剪 LLM 上下文。
+     * 前端「修改后重新对话」会先调此接口，再发新消息。
+     */
+    @PostMapping("/chat/truncate")
+    public ApiResponse<Void> truncateChat(@RequestBody TruncateChatRequest request) {
+        chatService.truncateHistory(
+                request.getUserId(), request.getSessionId(), request.getKeepCount());
         return ApiResponse.ok(null);
     }
 

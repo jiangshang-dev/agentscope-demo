@@ -340,6 +340,10 @@ public class ChatService {
                 .doFinally(
                         signal -> {
                             try {
+                                // 已被 truncate 丢弃的缓冲不再回写，避免冲掉「修改后重发」裁剪的历史
+                                if (activeStreamBuffers.get(bufferKey) != buffer) {
+                                    return;
+                                }
                                 // 补写 LLM context（agent_state）
                                 flushPartialAssistantReply(resolvedUserId, sessionId, buffer);
                                 // 补写 UI 展示历史（display_history）
@@ -349,7 +353,7 @@ public class ChatService {
                                 // 持久化 agent_state 到 Redis
                                 persistAgentState(resolvedUserId, sessionId, signal.name());
                             } finally {
-                                activeStreamBuffers.remove(bufferKey); // 防止内存泄漏
+                                activeStreamBuffers.remove(bufferKey, buffer); // 只移除本轮缓冲
                             }
                         });
     }
@@ -373,6 +377,79 @@ public class ChatService {
             persistAgentState(resolvedUserId, sessionId, "STOP");
         }
         log.info("已中断对话 userId={} sessionId={}", resolvedUserId, sessionId);
+    }
+
+    /**
+     * 截断会话历史，供「修改某条用户消息后重新对话」。
+     * <p>只保留 display_history 前 keepCount 条，并用这些问答重建 agent_state.context，
+     * 丢掉被编辑那一轮及其后的回复、工具调用与 compaction 摘要。
+     */
+    public void truncateHistory(String userId, String sessionId, int keepCount) {
+        String resolvedUserId = resolveUserId(userId);
+        requireSessionId(sessionId);
+        if (keepCount < 0) {
+            throw new IllegalArgumentException("keepCount 不能为负数");
+        }
+
+        // 若仍在流式，只中断、不把半成品写回（避免截断后又被补上）
+        String bufferKey = toStreamKey(resolvedUserId, sessionId);
+        if (activeStreamBuffers.containsKey(bufferKey)) {
+            try {
+                harnessAgent.getDelegate().interrupt(resolvedUserId, sessionId);
+            } catch (Exception ignored) {
+                // 无进行中的 call 时 interrupt 可能无效
+            }
+            activeStreamBuffers.remove(bufferKey);
+        }
+
+        List<ChatMessageVo> messages = loadDisplayMessages(resolvedUserId, sessionId);
+        int kept = Math.min(keepCount, messages.size());
+        List<ChatMessageVo> remaining = new ArrayList<>(messages.subList(0, kept));
+        saveDisplayMessages(resolvedUserId, sessionId, remaining);
+        rebuildAgentContextFromDisplay(resolvedUserId, sessionId, remaining);
+        log.info(
+                "已截断会话历史 userId={} sessionId={} keepCount={} actual={}",
+                resolvedUserId,
+                sessionId,
+                keepCount,
+                remaining.size());
+    }
+
+    /**
+     * 用 UI 展示历史重建 LLM 上下文。
+     * 修改重发时丢掉后续 tool / compaction，避免旧轮次污染新对话。
+     */
+    private void rebuildAgentContextFromDisplay(
+            String userId, String sessionId, List<ChatMessageVo> kept) {
+        AgentState state = harnessAgent.getDelegate().getAgentState(userId, sessionId);
+        if (state == null || state.getContext() == null) {
+            state = agentStateStore
+                    .get(userId, sessionId, AGENT_STATE_KEY, AgentState.class)
+                    .orElse(null);
+        }
+        if (state == null || state.getContext() == null) {
+            log.warn("无法重建 agent_state：状态为空 userId={} sessionId={}", userId, sessionId);
+            return;
+        }
+        List<Msg> context = state.contextMutable();
+        context.clear();
+        for (ChatMessageVo msg : kept) {
+            if (msg == null || msg.getContent() == null || msg.getContent().isBlank()) {
+                continue;
+            }
+            String role = msg.getRole() == null ? "" : msg.getRole().toLowerCase();
+            if ("user".equals(role)) {
+                context.add(new UserMessage(msg.getContent().trim()));
+            } else if ("assistant".equals(role)) {
+                context.add(new AssistantMessage(msg.getContent().trim()));
+            }
+        }
+        persistAgentState(userId, sessionId, "TRUNCATE");
+        try {
+            agentStateStore.save(userId, sessionId, AGENT_STATE_KEY, state);
+        } catch (Exception e) {
+            log.warn("截断后写入 Redis agent_state 失败 userId={} sessionId={}", userId, sessionId, e);
+        }
     }
 
     /** 删除会话：先 interrupt 再删 Redis 中该 session 全部 key */

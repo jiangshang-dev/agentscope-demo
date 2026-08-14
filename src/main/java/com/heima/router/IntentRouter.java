@@ -29,6 +29,8 @@ import org.springframework.stereotype.Component;
 public class IntentRouter {
 
     private static final Map<String, String> INTENT_HINTS = Map.of(
+            IntentType.MATERIAL,
+                    "材料库查询：材料牌号/分类/成分/力学性能/热处理/金相/推荐选型，如 304不锈钢、GH4169、抗拉强度",
             IntentType.WEATHER, "天气/气温/降水/预报",
             IntentType.WEB_SEARCH, "联网搜索最新资讯/行情/新闻",
             IntentType.WEB_12306, "火车票/高铁票查询",

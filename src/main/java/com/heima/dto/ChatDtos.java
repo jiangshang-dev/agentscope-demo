@@ -91,4 +91,18 @@ public final class ChatDtos {
         private String userId;
         private String sessionId;
     }
+
+    /**
+     * POST /api/chat/truncate 请求体。
+     * keepCount：保留 display_history 前 N 条，丢弃该条及之后的问答，供「修改后重新对话」。
+     */
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class TruncateChatRequest {
+        private String userId;
+        private String sessionId;
+        /** 保留的展示消息条数（被编辑那条用户消息之前） */
+        private int keepCount;
+    }
 }

@@ -72,6 +72,29 @@ agentscope:
           - 热点
           - google
           - 百度一下
+        # 材料库查询：命中后激活自建 material MCP（192.168.1.70:11100）
+        material:
+          - 材料
+          - 材料库
+          - 材料分类
+          - 钢材
+          - 合金
+          - 不锈钢
+          - 钛合金
+          - 铝合金
+          - 牌号
+          - 抗拉强度
+          - 屈服强度
+          - 弹性模量
+          - 密度
+          - 成分
+          - 化学成分
+          - 硬度
+          - 硬度性能
+          - 热处理
+          - 金相
+          - 推荐材料
+          - 选型
         # 黄历择日/宜忌（与算命排盘区分：问「哪天适合做某事」走这里）
         huangli:
           - 黄历
@@ -98,6 +121,13 @@ agentscope:
     # 可扩展 MCP 清单：新增服务只加配置即可
     # transport：URL 以 /mcp 结尾 → streamable_http；以 /sse 结尾 → sse
     mcp-servers:
+      - id: material
+        name: material-mcp
+        intents: [material]
+        transport: sse
+        url: ${MATERIAL_MCP_URL:http://192.168.1.70:11100/sse}
+        enabled: true
+        timeout-seconds: 200
       - id: weather
         name: weather-mcp
         intents: [weather]

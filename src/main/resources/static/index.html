@@ -357,6 +357,90 @@
             color: var(--text-secondary);
         }
 
+        .msg-actions {
+            display: flex;
+            align-items: center;
+            gap: 2px;
+        }
+
+        .message-row.user .msg-actions { align-self: flex-end; }
+
+        .msg-action-btn {
+            border: none;
+            background: transparent;
+            color: var(--text-secondary);
+            font-size: 12px;
+            cursor: pointer;
+            padding: 4px 8px;
+            border-radius: 6px;
+            line-height: 1;
+        }
+
+        .msg-action-btn:hover {
+            background: #eceef2;
+            color: var(--primary);
+        }
+
+        .msg-action-btn:disabled,
+        .messages.is-streaming .msg-action-edit {
+            opacity: .4;
+            cursor: not-allowed;
+            pointer-events: none;
+        }
+
+        .msg-editor {
+            width: min(100%, 560px);
+            background: #fff;
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 10px 12px;
+            box-shadow: var(--shadow);
+        }
+
+        .message-row.user .msg-editor { align-self: flex-end; }
+
+        .msg-editor textarea {
+            width: 100%;
+            min-height: 72px;
+            max-height: 200px;
+            border: none;
+            outline: none;
+            resize: vertical;
+            font-size: 14px;
+            line-height: 1.6;
+            font-family: inherit;
+            color: var(--text);
+            background: transparent;
+        }
+
+        .msg-editor-actions {
+            display: flex;
+            justify-content: flex-end;
+            gap: 8px;
+            margin-top: 8px;
+        }
+
+        .toast {
+            position: fixed;
+            left: 50%;
+            bottom: 28px;
+            transform: translateX(-50%) translateY(12px);
+            background: rgba(31, 35, 41, .92);
+            color: #fff;
+            padding: 8px 16px;
+            border-radius: 8px;
+            font-size: 13px;
+            opacity: 0;
+            pointer-events: none;
+            transition: opacity .2s, transform .2s;
+            z-index: 50;
+        }
+
+        .toast.show {
+            opacity: 1;
+            transform: translateX(-50%) translateY(0);
+        }
+
         .composer-wrap {
             padding: 16px 24px 24px;
             background: linear-gradient(180deg, rgba(245,246,248,0), var(--bg) 30%);
@@ -705,6 +789,7 @@
         </aside>
     </div>
 </div>
+<div class="toast" id="toast"></div>
 
 <script src="https://cdn.jsdelivr.net/npm/marked@15.0.7/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.2.4/dist/purify.min.js"></script>
@@ -742,6 +827,8 @@
     const panelBodyEl = document.getElementById('panelBody');
     const panelStatusDot = document.getElementById('panelStatusDot');
     const closeThinkingBtn = document.getElementById('closeThinkingBtn');
+    const toastEl = document.getElementById('toast');
+    let toastTimer = null;
 
     webSearchToggle.checked = localStorage.getItem(WEB_SEARCH_KEY) === 'true';
     webSearchToggle.addEventListener('change', () => {
@@ -849,6 +936,175 @@
         sendBtn.disabled = active;
         stopBtn.disabled = !active;
         clearSessionBtn.disabled = !currentSessionId || active;
+        messagesEl.classList.toggle('is-streaming', active);
+        if (active) cancelEditing();
+    }
+
+    function showToast(text) {
+        toastEl.textContent = text;
+        toastEl.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toastEl.classList.remove('show'), 1600);
+    }
+
+    async function copyText(text) {
+        const value = String(text || '');
+        if (!value.trim()) {
+            showToast('没有可复制的内容');
+            return;
+        }
+        try {
+            await navigator.clipboard.writeText(value);
+            showToast('已复制');
+        } catch (_) {
+            const ta = document.createElement('textarea');
+            ta.value = value;
+            ta.style.position = 'fixed';
+            ta.style.left = '-9999px';
+            document.body.appendChild(ta);
+            ta.select();
+            try {
+                document.execCommand('copy');
+                showToast('已复制');
+            } catch (err) {
+                showToast('复制失败');
+            }
+            ta.remove();
+        }
+    }
+
+    function createActionBar(role, messageId) {
+        const bar = document.createElement('div');
+        bar.className = 'msg-actions';
+        const copyBtn = document.createElement('button');
+        copyBtn.type = 'button';
+        copyBtn.className = 'msg-action-btn';
+        copyBtn.textContent = '复制';
+        copyBtn.onclick = () => {
+            if (role === 'assistant' && messageId) {
+                const state = messageStore.get(messageId);
+                copyText(state && state.answer
+                    ? state.answer
+                    : (bar.closest('.message-row')?.querySelector('.bubble')?.innerText || ''));
+                return;
+            }
+            copyText(bar.closest('.message-row')?.dataset.content || '');
+        };
+        bar.appendChild(copyBtn);
+        if (role === 'user') {
+            const editBtn = document.createElement('button');
+            editBtn.type = 'button';
+            editBtn.className = 'msg-action-btn msg-action-edit';
+            editBtn.textContent = '修改';
+            editBtn.onclick = () => startEditUser(bar.closest('.message-row'));
+            bar.appendChild(editBtn);
+        }
+        return bar;
+    }
+
+    function cancelEditing() {
+        messagesEl.querySelectorAll('.message-row.editing').forEach(row => exitEditUser(row));
+    }
+
+    function startEditUser(row) {
+        if (!row || streaming || row.classList.contains('editing')) return;
+        cancelEditing();
+        const bubble = row.querySelector('.bubble');
+        const actions = row.querySelector('.msg-actions');
+        if (!bubble) return;
+        row.classList.add('editing');
+        bubble.hidden = true;
+        if (actions) actions.hidden = true;
+
+        const editor = document.createElement('div');
+        editor.className = 'msg-editor';
+        const textarea = document.createElement('textarea');
+        textarea.value = row.dataset.content || bubble.textContent || '';
+        const actionsRow = document.createElement('div');
+        actionsRow.className = 'msg-editor-actions';
+        const cancelBtn = document.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.className = 'btn';
+        cancelBtn.textContent = '取消';
+        cancelBtn.onclick = () => exitEditUser(row);
+        const submitBtn = document.createElement('button');
+        submitBtn.type = 'button';
+        submitBtn.className = 'btn';
+        submitBtn.style.background = 'var(--primary)';
+        submitBtn.style.color = '#fff';
+        submitBtn.style.borderColor = 'var(--primary)';
+        submitBtn.textContent = '重新发送';
+        submitBtn.onclick = () => confirmEditUser(row, textarea.value);
+        textarea.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                confirmEditUser(row, textarea.value);
+            }
+            if (e.key === 'Escape') exitEditUser(row);
+        });
+        actionsRow.append(cancelBtn, submitBtn);
+        editor.append(textarea, actionsRow);
+        row.querySelector('.message-body').appendChild(editor);
+        textarea.focus();
+        textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+    }
+
+    function exitEditUser(row) {
+        if (!row) return;
+        row.classList.remove('editing');
+        const bubble = row.querySelector('.bubble');
+        const actions = row.querySelector('.msg-actions');
+        const editor = row.querySelector('.msg-editor');
+        if (bubble) bubble.hidden = false;
+        if (actions) actions.hidden = false;
+        if (editor) editor.remove();
+    }
+
+    async function confirmEditUser(row, rawText) {
+        const message = (rawText || '').trim();
+        if (!message) {
+            showToast('内容不能为空');
+            return;
+        }
+        if (streaming) return;
+        if (!currentSessionId) {
+            showToast('当前没有会话');
+            return;
+        }
+        const rows = [...messagesEl.querySelectorAll('.message-row')];
+        const index = rows.indexOf(row);
+        if (index < 0) return;
+        const submitBtn = row.querySelector('.msg-editor-actions .btn:last-child');
+        if (submitBtn) submitBtn.disabled = true;
+        try {
+            await api('/chat/truncate', {
+                method: 'POST',
+                body: JSON.stringify({
+                    userId,
+                    sessionId: currentSessionId,
+                    keepCount: index
+                })
+            });
+        } catch (err) {
+            if (submitBtn) submitBtn.disabled = false;
+            showToast('截断历史失败：' + err.message);
+            return;
+        }
+        rows.slice(index).forEach(el => {
+            const mid = el.dataset.messageId;
+            if (mid) {
+                messageStore.delete(mid);
+                if (panelMessageId === mid) closeThinkingPanel();
+            }
+            el.remove();
+        });
+        if (index === 0) {
+            const title = message.length > 24 ? message.slice(0, 24) + '…' : message;
+            upsertLocalSession(currentSessionId, title);
+            chatTitleEl.textContent = title;
+            renderSessionList();
+        }
+        doSend(message);
     }
 
     function createMessageState() {
@@ -860,6 +1116,12 @@
             inThinkTag: false,
             thinkTagBuffer: ''
         };
+    }
+
+    function lastIndexOfType(state, type) {
+        let idx = -1;
+        state.steps.forEach((s, i) => { if (s.type === type) idx = i; });
+        return idx;
     }
 
     function ensureStep(state, id, type, title) {
@@ -883,6 +1145,93 @@
             step.title = title;
         }
         return step;
+    }
+
+    /**
+     * 思考增量必须按时间线追加：
+     * 若最后一个工具之后已有 running 思考，则续写；
+     * 否则在末尾新建一步，避免工具后的总结被写回工具前面的旧步骤。
+     */
+    function appendThinkingDelta(state, content, preferredId) {
+        if (!content) return null;
+        const toolIdx = lastIndexOfType(state, 'tool');
+        const last = state.steps[state.steps.length - 1];
+        const canAppend =
+            last &&
+            last.type === 'thinking' &&
+            last.status === 'running' &&
+            state.steps.length - 1 > toolIdx;
+        if (canAppend) {
+            last.content += content;
+            last.title = summarize(last.content) || '正在思考';
+            last.status = 'running';
+            return last;
+        }
+        state.steps.forEach(s => { if (s.status === 'running') s.status = 'done'; });
+        const existingIdx = preferredId ? state.steps.findIndex(s => s.id === preferredId) : -1;
+        const id = (existingIdx >= 0 && existingIdx <= toolIdx) || !preferredId
+            ? ('think-' + Date.now() + '-' + state.steps.length)
+            : preferredId;
+        const step = {
+            id,
+            type: 'thinking',
+            title: summarize(content) || '正在思考',
+            content,
+            input: '',
+            toolCallName: '',
+            status: 'running'
+        };
+        state.steps.push(step);
+        return step;
+    }
+
+    function startThinkingStep(state, preferredId) {
+        const toolIdx = lastIndexOfType(state, 'tool');
+        const existingIdx = preferredId ? state.steps.findIndex(s => s.id === preferredId) : -1;
+        if (existingIdx >= 0 && existingIdx > toolIdx) {
+            state.steps[existingIdx].status = 'running';
+            return state.steps[existingIdx];
+        }
+        const last = state.steps[state.steps.length - 1];
+        if (last && last.type === 'thinking' && last.status === 'running' && state.steps.length - 1 > toolIdx) {
+            return last;
+        }
+        state.steps.forEach(s => { if (s.status === 'running') s.status = 'done'; });
+        const id = existingIdx >= 0 || !preferredId
+            ? ('think-' + Date.now() + '-' + state.steps.length)
+            : preferredId;
+        const step = {
+            id,
+            type: 'thinking',
+            title: '正在思考',
+            content: '',
+            input: '',
+            toolCallName: '',
+            status: 'running'
+        };
+        state.steps.push(step);
+        return step;
+    }
+
+    function closeRunningThinking(state) {
+        const toolIdx = lastIndexOfType(state, 'tool');
+        for (let i = state.steps.length - 1; i >= 0; i--) {
+            const s = state.steps[i];
+            if (s.type === 'thinking' && s.status === 'running' && i > toolIdx) {
+                s.status = 'done';
+                s.title = summarize(s.content) || '思考过程';
+                return s;
+            }
+        }
+        for (let i = state.steps.length - 1; i >= 0; i--) {
+            const s = state.steps[i];
+            if (s.type === 'thinking' && s.status === 'running') {
+                s.status = 'done';
+                s.title = summarize(s.content) || '思考过程';
+                return s;
+            }
+        }
+        return null;
     }
 
     function cleanToolName(name) {
@@ -1053,9 +1402,11 @@
         hideWelcome();
         const row = document.createElement('div');
         row.className = 'message-row user';
+        row.dataset.content = content;
         row.innerHTML = `
             <div class="avatar user">我</div>
             <div class="message-body"><div class="bubble">${escapeHtml(content)}</div></div>`;
+        row.querySelector('.message-body').appendChild(createActionBar('user'));
         messagesEl.appendChild(row);
         scrollToBottom();
     }
@@ -1079,6 +1430,7 @@
                 <div class="bubble md-body"></div>
             </div>`;
         row.querySelector('.thinking-trigger').onclick = () => openThinkingPanel(messageId);
+        row.querySelector('.message-body').appendChild(createActionBar('assistant', messageId));
         messagesEl.appendChild(row);
         scrollToBottom();
         return messageId;
@@ -1098,11 +1450,7 @@
                     appendThinkingContent(state, thinkPart);
                     state.inThinkTag = false;
                     text = text.slice(end).replace(/^<\/think>/i, '');
-                    const thinkStep = state.steps.find(s => s.id === 'content-think');
-                    if (thinkStep) {
-                        thinkStep.status = 'done';
-                        thinkStep.title = summarize(thinkStep.content) || '思考过程';
-                    }
+                    closeRunningThinking(state);
                 } else {
                     // 可能标签被截断
                     if (text.endsWith('<') || /<\/?t(?:h(?:i(?:n(?:k)?)?)?)?$/i.test(text)) {
@@ -1134,10 +1482,7 @@
 
     function appendThinkingContent(state, content) {
         if (!content) return;
-        const step = ensureStep(state, 'content-think', 'thinking', '正在思考');
-        step.content += content;
-        step.status = 'running';
-        step.title = summarize(step.content) || '正在思考';
+        appendThinkingDelta(state, content, 'content-think');
         state.thinkRaw += content;
         state.loading = true;
     }
@@ -1176,6 +1521,7 @@
 
     async function switchSession(sessionId, title) {
         if (streaming) return;
+        cancelEditing();
         currentSessionId = sessionId;
         chatTitleEl.textContent = title || '对话';
         renderSessionList();
@@ -1329,21 +1675,14 @@
 
             if (type === 'THINKING_BLOCK_START') {
                 state.loading = true;
-                ensureStep(state, payload.blockId || 'think-block', 'thinking', '正在思考');
+                startThinkingStep(state, payload.blockId || 'think-block');
                 refreshUI();
             } else if (type === 'THINKING_BLOCK_DELTA') {
                 state.loading = true;
-                const step = ensureStep(state, payload.blockId || 'think-block', 'thinking', '正在思考');
-                step.content += (payload.delta || '');
-                step.title = summarize(step.content) || '正在思考';
-                step.status = 'running';
+                appendThinkingDelta(state, payload.delta || '', payload.blockId || 'think-block');
                 refreshUI();
             } else if (type === 'THINKING_BLOCK_END') {
-                const step = state.steps.find(s => s.id === (payload.blockId || 'think-block'));
-                if (step) {
-                    step.status = 'done';
-                    step.title = summarize(step.content) || '思考过程';
-                }
+                closeRunningThinking(state);
                 refreshUI();
             } else if (type === 'TEXT_BLOCK_DELTA') {
                 consumeTextDelta(state, payload.delta || '');
@@ -1352,6 +1691,7 @@
                 refreshUI();
             } else if (type === 'TOOL_CALL_START') {
                 state.loading = true;
+                closeRunningThinking(state);
                 flushAnswerAsThinking(state);
                 const name = cleanToolName(payload.toolName);
                 upsertToolStep(state, payload.toolCallId, name, {
