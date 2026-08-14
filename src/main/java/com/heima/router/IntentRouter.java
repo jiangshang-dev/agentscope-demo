@@ -32,6 +32,7 @@ public class IntentRouter {
             IntentType.WEATHER, "天气/气温/降水/预报",
             IntentType.WEB_SEARCH, "联网搜索最新资讯/行情/新闻",
             IntentType.WEB_12306, "火车票/高铁票查询",
+            IntentType.MATERIAL, "火车票/高铁票查询",
             IntentType.CHAT, "闲聊或与上述无关");
 
     private final MaterialAiProperties materialAiProperties;

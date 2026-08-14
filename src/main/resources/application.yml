@@ -13,12 +13,12 @@ agentscope:
   demo:
     # 本地 vLLM / OpenAI 兼容推理服务
     llm:
-#      base-url: ${LLM_BASE_URL:http://192.168.1.13:1234/v1}
-      base-url: ${LLM_BASE_URL:https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1}
-      model-name: ${LLM_MODEL_NAME:qwen3.8-max}
+      base-url: ${LLM_BASE_URL:http://192.168.1.62:8000/v1}
+#      base-url: ${LLM_BASE_URL:https://token-plan.cn-beijing.maas.aliyuncs.com/compatible-mode/v1}
+#      model-name: ${LLM_MODEL_NAME:qwen3.8-max}
 #      model-name: ${LLM_MODEL_NAME:deepseek-v4-pro}
-#      model-name: ${LLM_MODEL_NAME:google/gemma-4-26b-a4b-qat}
-      api-key: ${LLM_API_KEY:sk-sp-H.XMLRH.mFVb.MEQCICjGt-srf1FrcKcmADfmt-5E1MqQ77DGwOqm7wK9E2vFAiAV7lXFpRO5ZhOH1Kx6zCcb_ZOLlEl4mrUECvpXInQkJQ}
+      model-name: ${LLM_MODEL_NAME:/data/model/Qwen3.5-35B-A3B-GPTQ-Int4}
+      api-key: ${LLM_API_KEY:sk-sp-H.XMLRH.mFVb.MEQCICjGt-srf1FrcKcmADfmt}
 #      api-key: ${LLM_API_KEY:sk-ce0963f1d30148f79ef52959dbdb989e}
       stream: true
     agent-name: assistant

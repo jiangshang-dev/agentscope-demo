@@ -235,16 +235,9 @@ public class ChatService {
     }
 
     /** 组装 ChatHistoryResult 响应体 */
-    private ChatHistoryResult buildHistoryResult(
-            String userId,
-            String sessionId,
-            List<ChatMessageVo> messages,
-            String source,
-            boolean compacted,
-            String archivePath,
-            boolean exists) {
-        return ChatHistoryResult.builder()
-                .userId(userId)
+    private ChatHistoryResult buildHistoryResult(String userId, String sessionId, List<ChatMessageVo> messages, String source,
+            boolean compacted, String archivePath, boolean exists) {
+        return ChatHistoryResult.builder().userId(userId)
                 .sessionId(sessionId)
                 .exists(exists) // 会话是否存在
                 .source(source) // 实际使用的数据源
@@ -255,15 +248,10 @@ public class ChatService {
     }
 
     /** 空历史结果（会话不存在或无消息） */
-    private ChatHistoryResult emptyHistoryResult(
-            String userId, String sessionId, String source, boolean compacted, String archivePath) {
-        return ChatHistoryResult.builder()
-                .userId(userId)
-                .sessionId(sessionId)
-                .exists(false)
-                .source(source)
-                .compacted(compacted)
-                .archivePath(archivePath)
+    private ChatHistoryResult emptyHistoryResult(String userId, String sessionId, String source, boolean compacted, String archivePath) {
+        return ChatHistoryResult.builder().userId(userId)
+                .sessionId(sessionId).exists(false)
+                .source(source).compacted(compacted).archivePath(archivePath)
                 .messages(List.of())
                 .build();
     }
@@ -273,22 +261,13 @@ public class ChatService {
      * 发消息前先做意图识别，只激活命中意图对应的 MCP ToolGroup。
      * enableWebSearch=true 时强制附加 web_search 意图。
      */
-    public Flux<ServerSentEvent<String>> streamChat(
-            String userId,
-            String sessionId,
-            String message,
-            boolean enableWebSearch) {
+    public Flux<ServerSentEvent<String>> streamChat(String userId, String sessionId, String message, boolean enableWebSearch) {
         return streamChat(userId, sessionId, message, enableWebSearch, "sandbox", null, null);
     }
 
-    public Flux<ServerSentEvent<String>> streamChat(
-            String userId,
-            String sessionId,
-            String message,
-            boolean enableWebSearch,
-            String accessScope,
-            String projectDir,
-            String localFiles) {
+    public Flux<ServerSentEvent<String>> streamChat(String userId,
+            String sessionId, String message, boolean enableWebSearch, String accessScope,
+            String projectDir, String localFiles) {
         String resolvedUserId = resolveUserId(userId);
         requireSessionId(sessionId);
         requireMessage(message);
@@ -341,8 +320,7 @@ public class ChatService {
         // 走 HarnessAgent.streamEvents，事件与 Redis 持久化使用同一 sessionId
         return Flux.concat(
                         Flux.just(intentEvent),
-                        harnessAgent
-                                .streamEvents(userMessage, runtimeContext)
+                        harnessAgent.streamEvents(userMessage, runtimeContext)
                                 .doOnNext(
                                         event -> {
                                             // 累积文本增量，供停止/结束时写入
@@ -356,15 +334,13 @@ public class ChatService {
                                             }
                                         })
                                 .map(this::toServerSentEvent))
-                .doOnError(
-                        error ->
+                .doOnError(error ->
                                 log.error(
                                         "流式对话失败 userId={} sessionId={}",
                                         resolvedUserId,
                                         sessionId,
                                         error))
-                .onErrorResume(
-                        error ->
+                .onErrorResume(error ->
                                 // 向前端推送 ERROR 事件，避免 SSE 直接断连无提示
                                 Flux.just(
                                         ServerSentEvent.<String>builder()
@@ -424,10 +400,8 @@ public class ChatService {
         String bufferKey = toStreamKey(resolvedUserId, sessionId);
         StreamSessionBuffer buffer = new StreamSessionBuffer();
         activeStreamBuffers.put(bufferKey, buffer);
-        return harnessAgent
-                .streamEvents(userMessage, runtimeContext)
-                .doOnNext(
-                        event -> {
+        return harnessAgent.streamEvents(userMessage, runtimeContext)
+                .doOnNext(event -> {
                             if (event instanceof TextBlockDeltaEvent delta && delta.getDelta() != null) {
                                 buffer.append(delta.getDelta());
                             }
@@ -436,15 +410,13 @@ public class ChatService {
                             }
                         })
                 .map(this::toServerSentEvent)
-                .onErrorResume(
-                        error ->
+                .onErrorResume(error ->
                                 Flux.just(
                                         ServerSentEvent.<String>builder()
                                                 .event("ERROR")
                                                 .data(toJson(Map.of("message", error.getMessage())))
                                                 .build()))
-                .doFinally(
-                        signal -> {
+                .doFinally(signal -> {
                             try {
                                 flushPartialAssistantReply(resolvedUserId, sessionId, buffer);
                                 appendDisplayAssistantFromBuffer(resolvedUserId, sessionId, buffer);
@@ -727,8 +699,7 @@ public class ChatService {
     }
 
     /** 将本轮 SSE 缓冲的 assistant 文本写入 display_history（与页面一致） */
-    private void appendDisplayAssistantFromBuffer(
-            String userId, String sessionId, StreamSessionBuffer buffer) {
+    private void appendDisplayAssistantFromBuffer(String userId, String sessionId, StreamSessionBuffer buffer) {
         if (buffer == null) {
             return;
         }
@@ -747,8 +718,7 @@ public class ChatService {
     }
 
     /** 旧会话首次打开：从 JSONL 回填 display_history（只执行一次） */
-    private List<ChatMessageVo> backfillDisplayHistoryFromLog(
-            String userId, String sessionId, Path archiveFile) {
+    private List<ChatMessageVo> backfillDisplayHistoryFromLog(String userId, String sessionId, Path archiveFile) {
         List<ChatMessageVo> collapsed = collapseLogToDisplayTurns(archiveFile);
         if (collapsed.isEmpty()) {
             return List.of();
@@ -861,10 +831,7 @@ public class ChatService {
                 .filter(text -> text != null && !text.isBlank())
                 .findFirst()
                 .map(text -> text.length() > 24 ? text.substring(0, 24) + "…" : text)
-                .orElseGet(
-                        () ->
-                                agentStateStore
-                                        .get(userId, sessionId, AGENT_STATE_KEY, AgentState.class)
+                .orElseGet(() -> agentStateStore.get(userId, sessionId, AGENT_STATE_KEY, AgentState.class)
                                         .map(this::firstUserMessageTitle)
                                         .orElse("新对话"));
     }
@@ -887,8 +854,7 @@ public class ChatService {
      * 构造发给 Agent 的 UserMessage。
      * 若上次 HITL 有 ASKING 工具未确认，自动附带 ConfirmResult(true) 恢复。
      */
-    private UserMessage buildUserMessage(
-            String userId, String sessionId, String text, boolean autoConfirm) {
+    private UserMessage buildUserMessage(String userId, String sessionId, String text, boolean autoConfirm) {
         if (!autoConfirm) {
             return new UserMessage(text);
         }
@@ -896,19 +862,14 @@ public class ChatService {
         if (pendingConfirms.isEmpty()) {
             return new UserMessage(text); // 普通用户消息
         }
-        log.info(
-                "自动确认 {} 个待审批工具调用 userId={} sessionId={}",
-                pendingConfirms.size(),
-                userId,
-                sessionId);
+        log.info("自动确认 {} 个待审批工具调用 userId={} sessionId={}", pendingConfirms.size(), userId, sessionId);
         return UserMessage.builder()
                 .textContent(text)
                 .metadata(Map.of(Msg.METADATA_CONFIRM_RESULTS, pendingConfirms)) // AgentScope 约定 key
                 .build();
     }
 
-    private String enrichMessageWithWorkRoot(
-            String message, AccessScope scope, Path workRoot, List<String> files) {
+    private String enrichMessageWithWorkRoot(String message, AccessScope scope, Path workRoot, List<String> files) {
         StringBuilder sb = new StringBuilder(message);
         sb.append("\n\n[本地文件访问]\n");
         sb.append("- 访问范围: ").append(scope.label()).append(" (").append(scope.name()).append(")\n");
@@ -955,8 +916,7 @@ public class ChatService {
      * 原因：Agent 仅在 reasoning 正常结束或 InterruptedException 时 buildFinalMessage，
      * 用户点停止时常来不及写入。
      */
-    private void flushPartialAssistantReply(
-            String userId, String sessionId, StreamSessionBuffer buffer) {
+    private void flushPartialAssistantReply(String userId, String sessionId, StreamSessionBuffer buffer) {
         if (buffer == null || buffer.isCompleted()) {
             return; // 已正常结束则 framework 已写入
         }

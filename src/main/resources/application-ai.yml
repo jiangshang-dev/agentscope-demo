@@ -31,6 +31,13 @@ agentscope:
           - 热点
           - google
           - 百度一下
+        material:
+          - 材料
+          - 材料名称
+          - 材料分类
+          - 推荐一下材料
+          - 某钢
+          - 20号钢
 
     # 可扩展 MCP 清单：新增服务只加配置即可
     # transport：URL 以 /mcp 结尾 → streamable_http；以 /sse 结尾 → sse
@@ -58,6 +65,15 @@ agentscope:
         intents: [web_12306]
         transport: streamable_http
         url: https://mcp.api-inference.modelscope.net/a872fd6f703e43/mcp
+        enabled: true
+        timeout-seconds: 60
+        headers:
+          Authorization: Bearer sk-f6a2e842d9d04a05b7c92077f16fe0a7
+      - id: material
+        name: material-mcp
+        intents: [ material ]
+        transport: streamable_http
+        url: http://192.168.1.70:11100
         enabled: true
         timeout-seconds: 60
         headers:

@@ -15,6 +15,7 @@ public final class IntentType {
     public static final String WEATHER = "weather";
     public static final String WEB_SEARCH = "web_search";
     public static final String WEB_12306 = "web_12306";
+    public static final String MATERIAL = "material";
     public static final String CHAT = "chat";
     public static final String UNKNOWN = "unknown";
 
@@ -22,7 +23,8 @@ public final class IntentType {
     public static final List<String> ALL_BUSINESS = List.of(
             WEATHER,
             WEB_SEARCH,
-            WEB_12306);
+            WEB_12306,
+            MATERIAL);
 
     private IntentType() {}
 
