@@ -125,7 +125,8 @@ agentscope:
         name: material-mcp
         intents: [material]
         transport: sse
-        url: ${MATERIAL_MCP_URL:http://192.168.1.70:11100/sse}
+        url: ${MATERIAL_MCP_URL:http://localhost:11100/sse}
+#        url: ${MATERIAL_MCP_URL:http://192.168.1.70:11100/sse}
         enabled: true
         timeout-seconds: 200
       - id: weather

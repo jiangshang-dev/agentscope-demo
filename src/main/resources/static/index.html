@@ -352,9 +352,96 @@
 
         .trigger-arrow { color: var(--text-secondary); flex-shrink: 0; }
 
+        .knowledge-select select {
+            height: 28px;
+            padding: 0 8px;
+            border: 1px solid #e5e6eb;
+            border-radius: 8px;
+            background: #fff;
+            color: var(--text);
+            font-size: 12px;
+        }
+
         .tool-hint {
             font-size: 12px;
             color: var(--text-secondary);
+        }
+
+        .cite-bar {
+            margin-top: 12px;
+            padding-top: 10px;
+            border-top: 1px solid rgba(31, 35, 41, 0.08);
+        }
+
+        .cite-label {
+            font-size: 12px;
+            line-height: 1.4;
+            color: var(--text-secondary);
+            margin-bottom: 8px;
+        }
+
+        .cite-list {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .cite-chip,
+        .cite-more {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            max-width: 220px;
+            height: 32px;
+            padding: 0 10px;
+            border: 1px solid #e5e6eb;
+            border-radius: 8px;
+            background: #fff;
+            color: #1f2329;
+            font-size: 12px;
+            line-height: 1;
+            cursor: pointer;
+        }
+
+        .cite-chip:hover,
+        .cite-more:hover { border-color: #c9ccd4; background: #f7f8fa; }
+
+        .cite-chip.active { border-color: #c9c6f5; background: #f4f3ff; }
+
+        .cite-icon {
+            flex-shrink: 0;
+            color: #86909c;
+        }
+
+        .cite-name {
+            overflow: hidden;
+            text-overflow: ellipsis;
+            white-space: nowrap;
+        }
+
+        .cite-more {
+            max-width: none;
+            color: #4e5969;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .cite-preview {
+            margin-top: 8px;
+            padding: 8px 10px;
+            border-radius: 8px;
+            background: rgba(255, 255, 255, 0.72);
+            font-size: 12px;
+            line-height: 1.65;
+            color: #4e5969;
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+
+        .cite-preview-name {
+            margin-bottom: 4px;
+            color: #1f2329;
+            font-weight: 600;
         }
 
         .msg-actions {
@@ -769,6 +856,13 @@
                             <span class="toggle-track"></span>
                             <span class="toggle-label">联网搜索</span>
                         </label>
+                        <label class="knowledge-select" title="选择回答用的知识库">
+                            <select id="knowledgeSelect">
+                                <option value="agentscope">本地助手</option>
+                                <option value="dify">软考知识库</option>
+                                <option value="interview">面试题</option>
+                            </select>
+                        </label>
                         <span style="font-size:12px;color:var(--text-secondary)">Enter 发送</span>
                     </div>
                 </div>
@@ -798,6 +892,8 @@
     const USER_ID_KEY = 'agentscope_user_id';
     const SESSIONS_KEY = 'agentscope_sessions';
     const WEB_SEARCH_KEY = 'agentscope_enable_web_search';
+    const DIFY_KEY = 'agentscope_use_dify';
+    const KNOWLEDGE_KEY = 'agentscope_knowledge';
 
     let userId = localStorage.getItem(USER_ID_KEY) || ('user-' + crypto.randomUUID().slice(0, 8));
     localStorage.setItem(USER_ID_KEY, userId);
@@ -822,6 +918,7 @@
     const chatTitleEl = document.getElementById('chatTitle');
     const webSearchToggle = document.getElementById('webSearchToggle');
     const webSearchToggleLabel = document.getElementById('webSearchToggleLabel');
+    const knowledgeSelect = document.getElementById('knowledgeSelect');
     const thinkingPanel = document.getElementById('thinkingPanel');
     const panelTitleEl = document.getElementById('panelTitle');
     const panelBodyEl = document.getElementById('panelBody');
@@ -834,12 +931,19 @@
     webSearchToggle.addEventListener('change', () => {
         localStorage.setItem(WEB_SEARCH_KEY, webSearchToggle.checked ? 'true' : 'false');
     });
+    knowledgeSelect.value = localStorage.getItem(KNOWLEDGE_KEY)
+        || (localStorage.getItem(DIFY_KEY) === 'true' ? 'dify' : 'agentscope');
+    knowledgeSelect.addEventListener('change', () => {
+        localStorage.setItem(KNOWLEDGE_KEY, knowledgeSelect.value);
+        if (messagesEl.querySelector('.welcome')) showWelcome();
+    });
 
     if (window.marked) {
         marked.setOptions({ gfm: true, breaks: true, pedantic: false });
     }
 
     function isWebSearchEnabled() { return !!webSearchToggle.checked; }
+    function chatProvider() { return knowledgeSelect.value || 'agentscope'; }
 
     function escapeHtml(text) {
         return String(text ?? '')
@@ -848,8 +952,29 @@
             .replace(/>/g, '&gt;');
     }
 
+    const LATEX_SYMBOLS = {
+        rightarrow: '→', to: '→', leftarrow: '←', gets: '←', leftrightarrow: '↔',
+        Rightarrow: '⇒', Leftarrow: '⇐',
+        neq: '≠', ne: '≠', leq: '≤', le: '≤', geq: '≥', ge: '≥',
+        times: '×', cdot: '·', ldots: '…', dots: '…', pm: '±', infty: '∞',
+        alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', Delta: 'Δ',
+        lambda: 'λ', mu: 'μ', pi: 'π', sigma: 'σ', theta: 'θ', omega: 'ω', Omega: 'Ω',
+        forall: '∀', exists: '∃', approx: '≈', equiv: '≡',
+        subset: '⊂', supset: '⊃', cap: '∩', cup: '∪', land: '∧', lor: '∨', neg: '¬'
+    };
+
+    /** 模型常把箭头写成 $\rightarrow$。页面支持 Markdown，不渲染 LaTeX，这里换成可见符号。 */
+    function plainLatex(text) {
+        return String(text ?? '').replace(/\$\$([\s\S]+?)\$\$|\$([^$\n]+?)\$/g, (_, block, inline) => {
+            let value = String(block ?? inline);
+            value = value.replace(/\\([A-Za-z]+)/g, (all, name) => LATEX_SYMBOLS[name] || all);
+            value = value.replace(/\\%/g, '%').replace(/[{}]/g, '');
+            return value.replace(/[ \t]{2,}/g, ' ').trim();
+        });
+    }
+
     function renderMarkdown(text) {
-        const raw = String(text ?? '');
+        const raw = plainLatex(text);
         if (!raw) return '';
         if (!window.marked || !window.DOMPurify) {
             return escapeHtml(raw).replace(/\n/g, '<br>');
@@ -906,9 +1031,26 @@
     }
 
     function showWelcome() {
+        messagesEl.querySelectorAll('.welcome').forEach(node => node.remove());
         const welcome = document.createElement('div');
         welcome.className = 'welcome';
-        welcome.innerHTML = `
+        const interview = chatProvider() === 'interview';
+        const ruankao = chatProvider() === 'dify';
+        welcome.innerHTML = interview ? `
+            <h2>面试题练习</h2>
+            <p>可以让我出一道题，也可以直接问。回答会依据本地面试题知识库。</p>
+            <div class="suggestions">
+                <button class="suggestion" data-prompt="出一道 JVM 垃圾回收面试题，先不要给答案">出一道 JVM 题</button>
+                <button class="suggestion" data-prompt="MySQL 为什么用 B+ 树做索引？">MySQL 索引</button>
+                <button class="suggestion" data-prompt="模拟一场 Java 集合面试，先出一道题">模拟集合面试</button>
+            </div>` : ruankao ? `
+            <h2>软考知识问答</h2>
+            <p>问题会先查系统架构设计师讲义，再由本地模型作答。</p>
+            <div class="suggestions">
+                <button class="suggestion" data-prompt="ABSD 方法的核心是什么？">ABSD 方法</button>
+                <button class="suggestion" data-prompt="软件架构设计知识总结">架构设计总结</button>
+                <button class="suggestion" data-prompt="论文里怎么写系统可靠性设计？">可靠性论文</button>
+            </div>` : `
             <h2>你好，我是 AgentScope 助手</h2>
             <p>支持多轮记忆、流式回复与思考过程展示。告诉我你想聊什么。</p>
             <div class="suggestions">
@@ -923,8 +1065,7 @@
     }
 
     function hideWelcome() {
-        const welcome = messagesEl.querySelector('.welcome');
-        if (welcome) welcome.remove();
+        messagesEl.querySelectorAll('.welcome').forEach(node => node.remove());
     }
 
     function scrollToBottom() {
@@ -1239,18 +1380,6 @@
         return String(name);
     }
 
-    /** 工具调用开始前：把已输出到答案区的推理正文冲进思考步骤（对齐 material-ui） */
-    function flushAnswerAsThinking(state) {
-        const text = (state.answer || '').trim();
-        if (!text) return;
-        state.answer = '';
-        const id = 'think-flush-' + Date.now() + '-' + state.steps.length;
-        const step = ensureStep(state, id, 'thinking', summarize(text) || '思考过程');
-        step.content = text;
-        step.status = 'done';
-        step.title = summarize(text) || '思考过程';
-    }
-
     function upsertToolStep(state, toolCallId, toolName, patch = {}) {
         const id = toolCallId || ('tool-' + Date.now());
         const name = cleanToolName(toolName) || cleanToolName(patch.toolCallName) || '';
@@ -1267,15 +1396,118 @@
 
     function thinkingTitle(state) {
         if (!state.loading) return '已完成思考';
-        const runningThink = [...state.steps].reverse().find(
-            s => s.status === 'running' && s.type === 'thinking' && (s.title || s.content)
+        const running = [...state.steps].reverse().find(
+            s => s.status === 'running' && (s.title || s.content)
         );
-        if (runningThink) return summarize(runningThink.title || runningThink.content);
-        const lastThink = [...state.steps].reverse().find(
-            s => s.type === 'thinking' && (s.title || s.content)
-        );
-        if (lastThink) return summarize(lastThink.title || lastThink.content);
+        if (running) return summarize(running.title || running.content);
+        const last = [...state.steps].reverse().find(s => s.title || s.content);
+        if (last) return summarize(last.title || last.content);
         return '正在思考中';
+    }
+
+    function upsertProcessStep(state, id, title, content, status) {
+        const existing = state.steps.find(s => s.id === id);
+        if (!existing) {
+            state.steps.forEach(s => { if (s.status === 'running') s.status = 'done'; });
+            state.steps.push({
+                id: id || ('step-' + state.steps.length),
+                type: 'process',
+                title: title || '处理中',
+                content: content || '',
+                input: '',
+                toolCallName: '',
+                status: status || 'running'
+            });
+            return;
+        }
+        if (title) existing.title = title;
+        if (content != null) existing.content = content;
+        if (status) existing.status = status;
+    }
+
+    function groupCitations(documents) {
+        const grouped = new Map();
+        (documents || []).forEach(doc => {
+            const name = String(doc && doc.name || '未命名文档').trim() || '未命名文档';
+            const current = grouped.get(name);
+            const snippet = String(doc && doc.snippet || '').trim();
+            if (!current) {
+                grouped.set(name, { name, snippet, score: doc && doc.score });
+                return;
+            }
+            if (snippet.length > current.snippet.length) current.snippet = snippet;
+        });
+        return Array.from(grouped.values());
+    }
+
+    const CITE_ICON = '<svg class="cite-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M7 3.5h7l4 4V20a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1z"/><path d="M14 3.5V8h4.5"/></svg>';
+
+    function paintCiteBar(bar) {
+        const docs = bar._docs || [];
+        const shown = bar._expanded ? docs : docs.slice(0, 2);
+        const rest = docs.length - shown.length;
+        const active = bar._active;
+        bar.innerHTML = `
+            <div class="cite-label">引用</div>
+            <div class="cite-list">
+                ${shown.map((doc, index) => `
+                    <button type="button" class="cite-chip${active === doc.name ? ' active' : ''}" data-name="${escapeHtml(doc.name)}" title="${escapeHtml(doc.name)}">
+                        ${CITE_ICON}
+                        <span class="cite-name">${escapeHtml(doc.name)}</span>
+                    </button>
+                `).join('')}
+                ${rest > 0 ? `<button type="button" class="cite-more">+ ${rest}</button>` : ''}
+            </div>
+            ${active ? `<div class="cite-preview"><div class="cite-preview-name">${escapeHtml(active)}</div>${escapeHtml(plainLatex((docs.find(doc => doc.name === active) || {}).snippet || '没有可用片段'))}</div>` : ''}
+        `;
+        bar.querySelectorAll('.cite-chip').forEach((button, index) => {
+            button.onclick = () => {
+                const name = shown[index] && shown[index].name;
+                bar._active = bar._active === name ? '' : name;
+                paintCiteBar(bar);
+            };
+        });
+        const more = bar.querySelector('.cite-more');
+        if (more) {
+            more.onclick = () => {
+                bar._expanded = true;
+                paintCiteBar(bar);
+            };
+        }
+    }
+
+    function renderSources(messageId, documents) {
+        const row = messagesEl.querySelector(`[data-message-id="${messageId}"]`);
+        if (!row) return;
+        const bubble = row.querySelector('.bubble');
+        if (!bubble) return;
+        const docs = groupCitations(documents);
+        let bar = bubble.querySelector('.cite-bar');
+        if (!docs.length) {
+            if (bar) bar.remove();
+            return;
+        }
+        if (!bar) {
+            bar = document.createElement('div');
+            bar.className = 'cite-bar';
+            bubble.appendChild(bar);
+        }
+        bar._docs = docs;
+        paintCiteBar(bar);
+    }
+
+    function applyTrace(messageId, state, raw) {
+        const text = String(raw || '');
+        const matched = text.match(/^<trace>([\s\S]*?)<\/trace>\s*/);
+        if (!matched) return text;
+        try {
+            const trace = JSON.parse(matched[1]);
+            (trace.steps || []).forEach(step => {
+                upsertProcessStep(state, step.id, step.title, step.content, step.status || 'done');
+            });
+            renderSources(messageId, trace.documents || []);
+        } catch (_) {}
+        return text.slice(matched[0].length);
     }
 
     function updateThinkingTrigger(messageId) {
@@ -1310,13 +1542,22 @@
         const state = messageStore.get(messageId);
         if (!bubble || !state) return;
         bubble.classList.add('md-body');
-        bubble.innerHTML = renderMarkdown(state.answer);
+        let content = bubble.querySelector('.bubble-content');
+        const cite = bubble.querySelector('.cite-bar');
+        if (!content) {
+            bubble.innerHTML = '';
+            content = document.createElement('div');
+            content.className = 'bubble-content';
+            bubble.appendChild(content);
+            if (cite) bubble.appendChild(cite);
+        }
+        content.innerHTML = renderMarkdown(state.answer);
         if (streamingCursor && state.loading) {
             const cursor = document.createElement('span');
             cursor.className = 'md-cursor';
-            bubble.appendChild(cursor);
+            content.appendChild(cursor);
         }
-        bubble.querySelectorAll('a[href]').forEach(a => {
+        content.querySelectorAll('a[href]').forEach(a => {
             a.setAttribute('target', '_blank');
             a.setAttribute('rel', 'noopener noreferrer');
         });
@@ -1359,7 +1600,7 @@
             const dotClass = step.type === 'finish' || step.status !== 'running' ? 'done' : 'running';
             const titleClass = step.type === 'finish' ? 'finish-title' : '';
             const contentHtml = step.content && step.type !== 'finish'
-                ? `<div class="step-content">${escapeHtml(step.content)}</div>`
+                ? `<div class="step-content">${escapeHtml(plainLatex(step.content))}</div>`
                 : '';
             let metaHtml = '';
             if (step.type === 'tool' && step.input) {
@@ -1577,7 +1818,7 @@
                 const id = appendAssistantMessageShell();
                 const state = messageStore.get(id);
                 // 历史里可能仍含 think 标签，拆开
-                const raw = String(msg.content || '');
+                const raw = applyTrace(id, state, msg.content);
                 const thinkMatch = raw.match(/<think>([\s\S]*?)<\/think>/i);
                 if (thinkMatch) {
                     appendThinkingContent(state, thinkMatch[1]);
@@ -1658,7 +1899,7 @@
         openThinkingPanel(messageId);
         setStreaming(true);
 
-        const url = `${API}/chat/stream?userId=${encodeURIComponent(userId)}&sessionId=${encodeURIComponent(currentSessionId)}&message=${encodeURIComponent(message)}&enableWebSearch=${isWebSearchEnabled()}`;
+        const url = `${API}/chat/stream?userId=${encodeURIComponent(userId)}&sessionId=${encodeURIComponent(currentSessionId)}&message=${encodeURIComponent(message)}&enableWebSearch=${isWebSearchEnabled()}&provider=${chatProvider()}`;
         eventSource = new EventSource(url);
 
         const refreshUI = () => {
@@ -1673,7 +1914,15 @@
             try { payload = JSON.parse(raw); } catch { return; }
             const type = payload.type;
 
-            if (type === 'THINKING_BLOCK_START') {
+            if (type === 'PROCESS_STEP') {
+                state.loading = true;
+                upsertProcessStep(state, payload.id, payload.title, payload.content, payload.status);
+                openThinkingPanel(messageId);
+                refreshUI();
+            } else if (type === 'RETRIEVAL') {
+                renderSources(messageId, payload.documents || []);
+                refreshUI();
+            } else if (type === 'THINKING_BLOCK_START') {
                 state.loading = true;
                 startThinkingStep(state, payload.blockId || 'think-block');
                 refreshUI();
@@ -1692,7 +1941,6 @@
             } else if (type === 'TOOL_CALL_START') {
                 state.loading = true;
                 closeRunningThinking(state);
-                flushAnswerAsThinking(state);
                 const name = cleanToolName(payload.toolName);
                 upsertToolStep(state, payload.toolCallId, name, {
                     content: name ? ('正在调用 ' + name) : '正在调用工具',
@@ -1754,7 +2002,7 @@
         let streamFinished = false;
         eventSource.onmessage = (e) => onPayload(e.data);
         [
-            'INTENT', 'THINKING_BLOCK_START', 'THINKING_BLOCK_DELTA', 'THINKING_BLOCK_END',
+            'INTENT', 'PROCESS_STEP', 'RETRIEVAL', 'THINKING_BLOCK_START', 'THINKING_BLOCK_DELTA', 'THINKING_BLOCK_END',
             'TEXT_BLOCK_DELTA', 'TEXT_BLOCK_START', 'TEXT_BLOCK_END',
             'TOOL_CALL_START', 'TOOL_CALL_DELTA', 'TOOL_CALL_END',
             'TOOL_RESULT_START', 'TOOL_RESULT_TEXT_DELTA', 'TOOL_RESULT_END',

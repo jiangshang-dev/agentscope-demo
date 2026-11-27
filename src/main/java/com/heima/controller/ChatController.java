@@ -65,9 +65,10 @@ public class ChatController {
     }
 
     /**
-     * GET /api/chat/stream?userId=&sessionId=&message=&enableWebSearch=
+     * GET /api/chat/stream?userId=&sessionId=&message=&enableWebSearch=&provider=
      * SSE 流式对话；Content-Type: text/event-stream
      * enableWebSearch=true 时强制挂载 web_search MCP。
+     * provider=agentscope（默认，HarnessAgent）或 dify（本地 Dify 知识库）。
      */
     @GetMapping(value = "/chat/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public Flux<ServerSentEvent<String>> streamChat(
@@ -75,8 +76,9 @@ public class ChatController {
             @RequestParam("sessionId") String sessionId,
             @RequestParam("message") String message,
             @RequestParam(value = "enableWebSearch", defaultValue = "false")
-                    boolean enableWebSearch) {
-        return chatService.streamChat(userId, sessionId, message, enableWebSearch);
+                    boolean enableWebSearch,
+            @RequestParam(value = "provider", defaultValue = "agentscope") String provider) {
+        return chatService.streamChat(userId, sessionId, message, enableWebSearch, provider);
     }
 
     /**

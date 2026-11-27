@@ -13,10 +13,8 @@ agentscope:
   demo:
     # 本地 vLLM / OpenAI 兼容推理服务
     llm:
-      base-url: ${LLM_BASE_URL:http://192.168.1.62:8000/v1}
-#      base-url: ${LLM_BASE_URL:https://api.deepseek.com/v1}
-#      model-name: ${LLM_MODEL_NAME:deepseek-v4-pro}
-      model-name: ${LLM_MODEL_NAME:/data/model/Qwen3.5-35B-A3B-GPTQ-Int4}
+      base-url: ${LLM_BASE_URL:http://192.168.3.35:1234/v1}
+      model-name: ${LLM_MODEL_NAME:google/gemma-4-26b-a4b-qat}
       api-key: ${LLM_API_KEY:sk-ce0963f1d30148f79ef52959dbdb989e}
       stream: true
     agent-name: assistant
@@ -40,3 +38,16 @@ agentscope:
       compaction-enabled: ${COMPACTION_ENABLED:true}
       compaction-trigger-messages: ${COMPACTION_TRIGGER_MESSAGES:10}
       compaction-keep-messages: ${COMPACTION_KEEP_MESSAGES:5}
+    # 页面勾选「软考知识库」时走本地 Dify，不经过 HarnessAgent
+    dify:
+      enabled: ${DIFY_ENABLED:true}
+      base-url: ${DIFY_BASE_URL:http://127.0.0.1/v1}
+      api-key: ${DIFY_API_KEY:app-aa9c9f5eb806a917a94d7c46068cd88b}
+    interview:
+      enabled: true
+      dataset-id: ${INTERVIEW_DATASET_ID:b7a057c6-913b-48ba-8c92-e2e4fb8a4faf}
+      base-url: http://127.0.0.1/v1
+      dataset-key-file: /Users/xiaobai/Deveploer/docker/dify/ruankao-kb/.dataset-key
+      llm-base-url: ${LLM_BASE_URL:http://192.168.3.35:1234/v1}
+      model: ${LLM_MODEL_NAME:google/gemma-4-26b-a4b-qat}
+      top-k: 6

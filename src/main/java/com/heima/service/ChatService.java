@@ -1,6 +1,7 @@
 package com.heima.service; // 声明当前类所在的包，便于 Spring 扫描与组织代码
 
 // ========== 项目内依赖：配置、DTO、展示历史模型 ==========
+
 import com.heima.config.AgentScopeDemoProperties; // 读取 application.yml 中的 workspace、agentName 等配置
 import com.heima.dto.ChatDtos.ChatHistoryResult; // 历史查询 API 的返回体
 import com.heima.dto.ChatDtos.ChatMessageVo; // 单条聊天消息（role + content）
@@ -77,33 +78,53 @@ import reactor.core.publisher.Flux; // 流式返回 SSE 事件流
 @RequiredArgsConstructor // 自动生成包含 harnessAgent 等 final 字段的构造器
 public class ChatService {
 
-    /** Redis 中 Agent LLM 上下文的 key，会被 AgentScope 读写，可能被 compaction 压缩 */
+    /**
+     * Redis 中 Agent LLM 上下文的 key，会被 AgentScope 读写，可能被 compaction 压缩
+     */
     private static final String AGENT_STATE_KEY = "agent_state";
 
-    /** Redis 中 UI 展示历史的 key，只追加、不压缩，与 agent_state 分离 */
+    /**
+     * Redis 中 UI 展示历史的 key，只追加、不压缩，与 agent_state 分离
+     */
     private static final String DISPLAY_HISTORY_KEY = "display_history";
 
-    /** 用户点「停止」后框架插入的英文占位句，展示历史时需过滤 */
+    /**
+     * 用户点「停止」后框架插入的英文占位句，展示历史时需过滤
+     */
     private static final String INTERRUPT_RECOVERY_SNIPPET =
             "I noticed that you have interrupted me";
 
-    /** compaction 压缩后注入的摘要消息名，只给 LLM 看，不给用户看 */
+    /**
+     * compaction 压缩后注入的摘要消息名，只给 LLM 看，不给用户看
+     */
     private static final String COMPACTION_SUMMARY_NAME = "__compaction_summary__";
 
-    /** AgentScope HarnessAgent，提供 streamEvents / 权限 / 状态等能力 */
+    /**
+     * AgentScope HarnessAgent，提供 streamEvents / 权限 / 状态等能力
+     */
     private final HarnessAgent harnessAgent;
 
-    /** Redis 状态存储，持久化 agent_state 与 display_history */
+    /**
+     * Redis 状态存储，持久化 agent_state 与 display_history
+     */
     private final AgentStateStore agentStateStore;
 
-    /** JSON 序列化，用于 SSE data 与 JSONL 解析 */
+    /**
+     * JSON 序列化，用于 SSE data 与 JSONL 解析
+     */
     private final ObjectMapper objectMapper;
 
-    /** 应用配置：workspace 路径、agent 名称、压缩开关等 */
+    /**
+     * 应用配置：workspace 路径、agent 名称、压缩开关等
+     */
     private final AgentScopeDemoProperties properties;
 
-    /** 意图识别 → 激活对应 MCP ToolGroup */
+    /**
+     * 意图识别 → 激活对应 MCP ToolGroup
+     */
     private final IntentMcpActivator intentMcpActivator;
+    private final DifyChatClient difyChatClient;
+    private final InterviewChatClient interviewChatClient;
 
     /**
      * 进行中的流式会话缓冲表。
@@ -148,7 +169,9 @@ public class ChatService {
                 .collect(Collectors.toList());
     }
 
-    /** 查询历史，默认 source=auto（优先 display 展示历史） */
+    /**
+     * 查询历史，默认 source=auto（优先 display 展示历史）
+     */
     public ChatHistoryResult getHistory(String userId, String sessionId) {
         return getHistory(userId, sessionId, "auto");
     }
@@ -227,7 +250,9 @@ public class ChatService {
                 true);
     }
 
-    /** 组装 ChatHistoryResult 响应体 */
+    /**
+     * 组装 ChatHistoryResult 响应体
+     */
     private ChatHistoryResult buildHistoryResult(
             String userId,
             String sessionId,
@@ -247,7 +272,9 @@ public class ChatService {
                 .build();
     }
 
-    /** 空历史结果（会话不存在或无消息） */
+    /**
+     * 空历史结果（会话不存在或无消息）
+     */
     private ChatHistoryResult emptyHistoryResult(
             String userId, String sessionId, String source, boolean compacted, String archivePath) {
         return ChatHistoryResult.builder()
@@ -267,7 +294,13 @@ public class ChatService {
      * enableWebSearch=true 时强制附加 web_search 意图。
      */
     public Flux<ServerSentEvent<String>> streamChat(
-            String userId, String sessionId, String message, boolean enableWebSearch) {
+            String userId, String sessionId, String message, boolean enableWebSearch, String provider) {
+        if ("dify".equalsIgnoreCase(provider)) {
+            return streamDify(userId, sessionId, message);
+        }
+        if ("interview".equalsIgnoreCase(provider)) {
+            return streamInterview(userId, sessionId, message);
+        }
         String resolvedUserId = resolveUserId(userId);
         requireSessionId(sessionId);
         requireMessage(message);
@@ -359,11 +392,163 @@ public class ChatService {
     }
 
     /**
+     * 走本地 Dify 对话应用。展示历史仍写入 Redis，不改 HarnessAgent 的上下文。
+     */
+    private Flux<ServerSentEvent<String>> streamDify(String userId, String sessionId, String message) {
+        String resolvedUserId = resolveUserId(userId);
+        requireSessionId(sessionId);
+        requireMessage(message);
+        appendDisplayMessage(resolvedUserId, sessionId, "user", message.trim());
+
+        String bufferKey = toStreamKey(resolvedUserId, sessionId);
+        StreamSessionBuffer buffer = new StreamSessionBuffer();
+        activeStreamBuffers.put(bufferKey, buffer);
+
+        Map<String, Object> intentPayload = new LinkedHashMap<>();
+        intentPayload.put("type", "INTENT");
+        intentPayload.put("intents", java.util.List.of("dify"));
+        intentPayload.put("activeGroups", java.util.List.of("dify"));
+        intentPayload.put("enableWebSearch", false);
+        ServerSentEvent<String> intentEvent =
+                ServerSentEvent.<String>builder().event("INTENT").data(toJson(intentPayload)).build();
+
+        return Flux.concat(Flux.just(intentEvent), difyChatClient.stream(bufferKey, resolvedUserId, message.trim()))
+                .doOnNext(
+                        event -> {
+                            if ("TRACE".equals(event.event()) && event.data() != null) {
+                                buffer.setTraceJson(event.data());
+                                return;
+                            }
+                            if (!"TEXT_BLOCK_DELTA".equals(event.event()) || event.data() == null) {
+                                if ("AGENT_END".equals(event.event())) {
+                                    buffer.markCompleted();
+                                }
+                                return;
+                            }
+                            try {
+                                JsonNode node = objectMapper.readTree(event.data());
+                                buffer.append(node.path("delta").asText(""));
+                            } catch (Exception ignored) {
+                                // 单条解析失败不影响后续增量
+                            }
+                        })
+                .doOnError(
+                        error ->
+                                log.error(
+                                        "Dify 流式对话失败 userId={} sessionId={}",
+                                        resolvedUserId,
+                                        sessionId,
+                                        error))
+                .onErrorResume(
+                        error ->
+                                Flux.just(
+                                        ServerSentEvent.<String>builder()
+                                                .event("ERROR")
+                                                .data(toJson(Map.of("type",
+                                                        "ERROR",
+                                                        "message",
+                                                        error.getMessage() == null
+                                                                ? "Dify 调用失败"
+                                                                : error.getMessage())))
+                                                .build()))
+                .doFinally(
+                        signal -> {
+                            try {
+                                if (activeStreamBuffers.get(bufferKey) != buffer) {
+                                    return;
+                                }
+                                appendDisplayAssistantFromBuffer(resolvedUserId, sessionId, buffer);
+                            } finally {
+                                activeStreamBuffers.remove(bufferKey, buffer);
+                            }
+                        });
+    }
+
+    /** 面试题知识库：检索后由本地模型出题或解答，不走 HarnessAgent。 */
+    private Flux<ServerSentEvent<String>> streamInterview(String userId, String sessionId, String message) {
+        String resolvedUserId = resolveUserId(userId);
+        requireSessionId(sessionId);
+        requireMessage(message);
+        List<ChatMessageVo> history = loadDisplayMessages(resolvedUserId, sessionId);
+        appendDisplayMessage(resolvedUserId, sessionId, "user", message.trim());
+
+        String bufferKey = toStreamKey(resolvedUserId, sessionId);
+        StreamSessionBuffer buffer = new StreamSessionBuffer();
+        activeStreamBuffers.put(bufferKey, buffer);
+
+        Map<String, Object> intentPayload = new LinkedHashMap<>();
+        intentPayload.put("type", "INTENT");
+        intentPayload.put("intents", java.util.List.of("interview"));
+        intentPayload.put("activeGroups", java.util.List.of("interview"));
+        intentPayload.put("enableWebSearch", false);
+        ServerSentEvent<String> intentEvent =
+                ServerSentEvent.<String>builder().event("INTENT").data(toJson(intentPayload)).build();
+
+        return Flux.concat(
+                        Flux.just(intentEvent),
+                        interviewChatClient.stream(bufferKey, message.trim(), history))
+                .doOnNext(
+                        event -> {
+                            if ("TRACE".equals(event.event()) && event.data() != null) {
+                                buffer.setTraceJson(event.data());
+                                return;
+                            }
+                            if (!"TEXT_BLOCK_DELTA".equals(event.event()) || event.data() == null) {
+                                if ("AGENT_END".equals(event.event())) {
+                                    buffer.markCompleted();
+                                }
+                                return;
+                            }
+                            try {
+                                JsonNode node = objectMapper.readTree(event.data());
+                                buffer.append(node.path("delta").asText(""));
+                            } catch (Exception ignored) {
+                                // 单条解析失败不影响后续增量
+                            }
+                        })
+                .doOnError(
+                        error ->
+                                log.error(
+                                        "面试题对话失败 userId={} sessionId={}",
+                                        resolvedUserId,
+                                        sessionId,
+                                        error))
+                .onErrorResume(
+                        error ->
+                                Flux.just(
+                                        ServerSentEvent.<String>builder()
+                                                .event("ERROR")
+                                                .data(
+                                                        toJson(
+                                                                Map.of(
+                                                                        "type",
+                                                                        "ERROR",
+                                                                        "message",
+                                                                        error.getMessage() == null
+                                                                                ? "面试题调用失败"
+                                                                                : error.getMessage())))
+                                                .build()))
+                .doFinally(
+                        signal -> {
+                            try {
+                                if (activeStreamBuffers.get(bufferKey) != buffer) {
+                                    return;
+                                }
+                                appendDisplayAssistantFromBuffer(resolvedUserId, sessionId, buffer);
+                            } finally {
+                                activeStreamBuffers.remove(bufferKey, buffer);
+                            }
+                        });
+    }
+
+    /**
      * 用户点击「停止生成」：中断 Agent 并立即保存已生成内容。
      */
     public void stopChat(String userId, String sessionId) {
         String resolvedUserId = resolveUserId(userId);
         requireSessionId(sessionId);
+        difyChatClient.cancel(toStreamKey(resolvedUserId, sessionId));
+        interviewChatClient.cancel(toStreamKey(resolvedUserId, sessionId));
         ReActAgent delegate = harnessAgent.getDelegate(); // 拿底层 Agent 调 interrupt
         delegate.interrupt(resolvedUserId, sessionId); // 触发中断信号
 
@@ -402,6 +587,7 @@ public class ChatService {
             activeStreamBuffers.remove(bufferKey);
         }
 
+        difyChatClient.forget(toStreamKey(resolvedUserId, sessionId));
         List<ChatMessageVo> messages = loadDisplayMessages(resolvedUserId, sessionId);
         int kept = Math.min(keepCount, messages.size());
         List<ChatMessageVo> remaining = new ArrayList<>(messages.subList(0, kept));
@@ -419,8 +605,7 @@ public class ChatService {
      * 用 UI 展示历史重建 LLM 上下文。
      * 修改重发时丢掉后续 tool / compaction，避免旧轮次污染新对话。
      */
-    private void rebuildAgentContextFromDisplay(
-            String userId, String sessionId, List<ChatMessageVo> kept) {
+    private void rebuildAgentContextFromDisplay(String userId, String sessionId, List<ChatMessageVo> kept) {
         AgentState state = harnessAgent.getDelegate().getAgentState(userId, sessionId);
         if (state == null || state.getContext() == null) {
             state = agentStateStore
@@ -452,7 +637,9 @@ public class ChatService {
         }
     }
 
-    /** 删除会话：先 interrupt 再删 Redis 中该 session 全部 key */
+    /**
+     * 删除会话：先 interrupt 再删 Redis 中该 session 全部 key
+     */
     public void deleteSession(String userId, String sessionId) {
         String resolvedUserId = resolveUserId(userId);
         requireSessionId(sessionId);
@@ -462,11 +649,14 @@ public class ChatService {
         } catch (Exception ignored) {
             // 无进行中的 call 时 interrupt 可能无效，忽略即可
         }
+        difyChatClient.forget(toStreamKey(resolvedUserId, sessionId));
         agentStateStore.delete(resolvedUserId, sessionId); // 删除 agent_state + display_history 等
         log.info("已删除会话 userId={} sessionId={}", resolvedUserId, sessionId);
     }
 
-    /** 将 AgentScope 事件转为前端 SSE 格式（含思考 / 工具过程） */
+    /**
+     * 将 AgentScope 事件转为前端 SSE 格式（含思考 / 工具过程）
+     */
     private ServerSentEvent<String> toServerSentEvent(AgentEvent event) {
         Map<String, Object> payload = new LinkedHashMap<>();
         payload.put("type", event.getType().name());
@@ -528,7 +718,9 @@ public class ChatService {
                 .build();
     }
 
-    /** 过滤框架内部占位名（如 __fragment__），有效时才写入 payload */
+    /**
+     * 过滤框架内部占位名（如 __fragment__），有效时才写入 payload
+     */
     private static void putToolName(Map<String, Object> payload, String toolName) {
         String cleaned = sanitizeToolName(toolName);
         if (cleaned != null) {
@@ -543,7 +735,9 @@ public class ChatService {
         return toolName;
     }
 
-    /** 从 AgentState 转 ChatMessageVo，默认跳过 compaction 摘要 */
+    /**
+     * 从 AgentState 转 ChatMessageVo，默认跳过 compaction 摘要
+     */
     private List<ChatMessageVo> toChatMessages(AgentState state) {
         return toChatMessages(state, true);
     }
@@ -586,7 +780,9 @@ public class ChatService {
         return messages;
     }
 
-    /** 判断 AgentState 是否包含 compaction 摘要消息 */
+    /**
+     * 判断 AgentState 是否包含 compaction 摘要消息
+     */
     private boolean hasCompactionSummary(AgentState state) {
         if (state.getContext() == null) {
             return false;
@@ -594,12 +790,16 @@ public class ChatService {
         return state.getContext().stream().anyMatch(this::isCompactionSummaryMessage);
     }
 
-    /** 通过消息 name 识别 compaction 摘要 */
+    /**
+     * 通过消息 name 识别 compaction 摘要
+     */
     private boolean isCompactionSummaryMessage(Msg msg) {
         return msg != null && COMPACTION_SUMMARY_NAME.equals(msg.getName());
     }
 
-    /** 拼接 workspace 下完整历史 JSONL 路径（*.log.jsonl） */
+    /**
+     * 拼接 workspace 下完整历史 JSONL 路径（*.log.jsonl）
+     */
     private Path resolveSessionLogFile(String userId, String sessionId) {
         return Path.of(properties.getWorkspace())
                 .resolve("user-" + userId)
@@ -609,7 +809,9 @@ public class ChatService {
                 .resolve(sessionId + ".log.jsonl");
     }
 
-    /** 从 JSONL 加载消息，默认清洗 assistant 内容 */
+    /**
+     * 从 JSONL 加载消息，默认清洗 assistant 内容
+     */
     private List<ChatMessageVo> loadMessagesFromSessionLog(Path logFile) {
         return loadMessagesFromSessionLog(logFile, false);
     }
@@ -646,8 +848,7 @@ public class ChatService {
                 if (content.isBlank()) {
                     continue;
                 }
-                messages.add(
-                        ChatMessageVo.builder().role(role).content(content.trim()).build());
+                messages.add(ChatMessageVo.builder().role(role).content(content.trim()).build());
             }
         } catch (Exception e) {
             log.warn("读取会话归档失败 path={}", logFile, e);
@@ -656,7 +857,9 @@ public class ChatService {
         return messages;
     }
 
-    /** 从 Redis 读取 display_history */
+    /**
+     * 从 Redis 读取 display_history
+     */
     private List<ChatMessageVo> loadDisplayMessages(String userId, String sessionId) {
         return agentStateStore
                 .get(userId, sessionId, DISPLAY_HISTORY_KEY, DisplayChatHistory.class)
@@ -664,13 +867,16 @@ public class ChatService {
                 .orElseGet(ArrayList::new);
     }
 
-    /** 将展示历史整表写回 Redis */
+    /**
+     * 将展示历史整表写回 Redis
+     */
     private void saveDisplayMessages(String userId, String sessionId, List<ChatMessageVo> messages) {
-        agentStateStore.save(
-                userId, sessionId, DISPLAY_HISTORY_KEY, new DisplayChatHistory(messages));
+        agentStateStore.save(userId, sessionId, DISPLAY_HISTORY_KEY, new DisplayChatHistory(messages));
     }
 
-    /** 追加一条展示消息，相邻重复则跳过 */
+    /**
+     * 追加一条展示消息，相邻重复则跳过
+     */
     private void appendDisplayMessage(String userId, String sessionId, String role, String content) {
         if (content == null || content.isBlank()) {
             return;
@@ -686,13 +892,15 @@ public class ChatService {
         saveDisplayMessages(userId, sessionId, messages);
     }
 
-    /** 将本轮 SSE 缓冲的 assistant 文本写入 display_history（与页面一致） */
+    /**
+     * 将本轮 SSE 缓冲的 assistant 文本写入 display_history（与页面一致）
+     */
     private void appendDisplayAssistantFromBuffer(
             String userId, String sessionId, StreamSessionBuffer buffer) {
         if (buffer == null) {
             return;
         }
-        String text = buffer.getText().trim();
+        String text = buffer.savedText().trim();
         if (text.isEmpty()) {
             return;
         }
@@ -706,7 +914,9 @@ public class ChatService {
         appendDisplayMessage(userId, sessionId, "assistant", text);
     }
 
-    /** 旧会话首次打开：从 JSONL 回填 display_history（只执行一次） */
+    /**
+     * 旧会话首次打开：从 JSONL 回填 display_history（只执行一次）
+     */
     private List<ChatMessageVo> backfillDisplayHistoryFromLog(
             String userId, String sessionId, Path archiveFile) {
         List<ChatMessageVo> collapsed = collapseLogToDisplayTurns(archiveFile);
@@ -777,7 +987,9 @@ public class ChatService {
         return result;
     }
 
-    /** 清洗 assistant：去掉 Qwen 思考块、纯工具调用行 */
+    /**
+     * 清洗 assistant：去掉 Qwen 思考块、纯工具调用行
+     */
     private String cleanAssistantContent(String content) {
         if (content == null || content.isBlank()) {
             return "";
@@ -792,7 +1004,9 @@ public class ChatService {
         return text;
     }
 
-    /** 取 tag 之后的内容（思考块在用户可见正文之前） */
+    /**
+     * 取 tag 之后的内容（思考块在用户可见正文之前）
+     */
     private static String stripAfterTag(String text, String tag) {
         int idx = text.lastIndexOf(tag);
         if (idx >= 0 && idx + tag.length() < text.length()) {
@@ -801,7 +1015,9 @@ public class ChatService {
         return text;
     }
 
-    /** 校验并规范化 history source 参数 */
+    /**
+     * 校验并规范化 history source 参数
+     */
     private String normalizeHistorySource(String source) {
         if (source == null || source.isBlank()) {
             return "auto";
@@ -813,7 +1029,9 @@ public class ChatService {
         throw new IllegalArgumentException("source 仅支持 auto、display、context、full");
     }
 
-    /** 会话列表标题：优先 display_history 首条用户消息 */
+    /**
+     * 会话列表标题：优先 display_history 首条用户消息
+     */
     private String deriveSessionTitle(String userId, String sessionId) {
         return loadDisplayMessages(userId, sessionId).stream()
                 .filter(msg -> "user".equals(msg.getRole()))
@@ -829,7 +1047,9 @@ public class ChatService {
                                         .orElse("新对话"));
     }
 
-    /** 从 agent_state 取首条用户消息作标题（display 为空时的兜底） */
+    /**
+     * 从 agent_state 取首条用户消息作标题（display 为空时的兜底）
+     */
     private String firstUserMessageTitle(AgentState state) {
         if (state.getContext() == null) {
             return "新对话";
@@ -863,7 +1083,9 @@ public class ChatService {
                 .build();
     }
 
-    /** 显式调用 saveAgentState 写入 Redis */
+    /**
+     * 显式调用 saveAgentState 写入 Redis
+     */
     private void persistAgentState(String userId, String sessionId, String signal) {
         try {
             harnessAgent.getDelegate().saveAgentState(userId, sessionId);
@@ -930,17 +1152,29 @@ public class ChatService {
         }
     }
 
-    /** 流式缓冲 Map 的 key：userId + sessionId */
+    /**
+     * 流式缓冲 Map 的 key：userId + sessionId
+     */
     private static String toStreamKey(String userId, String sessionId) {
         return userId + "/" + sessionId;
     }
 
-    /** 单会话流式文本缓冲（线程内使用，ConcurrentHashMap 保证多会话并发） */
+    /**
+     * 单会话流式文本缓冲（线程内使用，ConcurrentHashMap 保证多会话并发）
+     */
     private static final class StreamSessionBuffer {
-        /** 累积 SSE 文本 delta */
+        /**
+         * 累积 SSE 文本 delta
+         */
         private final StringBuilder text = new StringBuilder();
-        /** 是否已正常结束（AGENT_END） */
+        /**
+         * 是否已正常结束（AGENT_END）
+         */
         private volatile boolean completed;
+        /**
+         * Dify 检索文档和步骤，随展示历史一起保存，刷新后还能还原
+         */
+        private volatile String traceJson;
 
         void append(String delta) {
             text.append(delta);
@@ -948,6 +1182,21 @@ public class ChatService {
 
         String getText() {
             return text.toString();
+        }
+
+        void setTraceJson(String json) {
+            this.traceJson = json;
+        }
+
+        /**
+         * 展示历史：步骤和检索文档放在正文前面，刷新会话时再拆开
+         */
+        String savedText() {
+            String answer = text.toString().trim();
+            if (traceJson == null || traceJson.isBlank()) {
+                return answer;
+            }
+            return "<trace>" + traceJson + "</trace>\n" + answer;
         }
 
         void markCompleted() {
@@ -959,7 +1208,9 @@ public class ChatService {
         }
     }
 
-    /** 从 agent_state 移除框架插入的中断占位 assistant 消息 */
+    /**
+     * 从 agent_state 移除框架插入的中断占位 assistant 消息
+     */
     private void stripInterruptRecoveryMessage(String userId, String sessionId) {
         AgentState state = harnessAgent.getDelegate().getAgentState(userId, sessionId);
         if (state == null || state.getContext() == null || state.getContext().isEmpty()) {
@@ -974,7 +1225,9 @@ public class ChatService {
         }
     }
 
-    /** 判断是否为 interrupt 占位回复 */
+    /**
+     * 判断是否为 interrupt 占位回复
+     */
     private boolean isInterruptRecoveryMessage(Msg msg) {
         if (msg == null || msg.getRole() != MsgRole.ASSISTANT) {
             return false;
@@ -983,7 +1236,9 @@ public class ChatService {
         return text != null && text.contains(INTERRUPT_RECOVERY_SNIPPET);
     }
 
-    /** 扫描 context 中 ASKING 状态工具，生成自动 ConfirmResult */
+    /**
+     * 扫描 context 中 ASKING 状态工具，生成自动 ConfirmResult
+     */
     private List<ConfirmResult> collectPendingConfirmResults(String userId, String sessionId) {
         Optional<AgentState> stateOpt =
                 agentStateStore.get(userId, sessionId, AGENT_STATE_KEY, AgentState.class);
@@ -1005,7 +1260,9 @@ public class ChatService {
         return results;
     }
 
-    /** 校验 userId 非空并 trim */
+    /**
+     * 校验 userId 非空并 trim
+     */
     private String resolveUserId(String userId) {
         if (userId == null || userId.isBlank()) {
             throw new IllegalArgumentException("userId 不能为空");
@@ -1013,21 +1270,27 @@ public class ChatService {
         return userId.trim();
     }
 
-    /** 校验 sessionId 非空 */
+    /**
+     * 校验 sessionId 非空
+     */
     private void requireSessionId(String sessionId) {
         if (sessionId == null || sessionId.isBlank()) {
             throw new IllegalArgumentException("sessionId 不能为空");
         }
     }
 
-    /** 校验 message 非空 */
+    /**
+     * 校验 message 非空
+     */
     private void requireMessage(String message) {
         if (message == null || message.isBlank()) {
             throw new IllegalArgumentException("message 不能为空");
         }
     }
 
-    /** 对象转 JSON 字符串，失败时返回固定错误 JSON */
+    /**
+     * 对象转 JSON 字符串，失败时返回固定错误 JSON
+     */
     private String toJson(Object value) {
         try {
             return objectMapper.writeValueAsString(value);

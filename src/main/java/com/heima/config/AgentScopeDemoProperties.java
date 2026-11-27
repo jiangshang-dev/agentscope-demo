@@ -19,6 +19,8 @@ public class AgentScopeDemoProperties {
     private String workspace = "./.agentscope/workspace"; // 本地工作区根目录
     private RedisProperties redis = new RedisProperties(); // Redis 连接
     private MemoryProperties memory = new MemoryProperties(); // 记忆与压缩
+    private DifyProperties dify = new DifyProperties(); // 可选的 Dify 对话应用
+    private InterviewProperties interview = new InterviewProperties(); // 面试题知识库
 
     /** Redis 连接与 key 前缀 */
     @Data
@@ -51,5 +53,28 @@ public class AgentScopeDemoProperties {
         private int compactionTriggerMessages = 30;
         /** 压缩后保留最近 N 条原文 */
         private int compactionKeepMessages = 10;
+    }
+
+    /** 本地 Dify 对话应用。与 HarnessAgent 并列，不替换 AgentScope。 */
+    @Data
+    public static class DifyProperties {
+        private boolean enabled = true;
+        /** 例如 http://127.0.0.1/v1 */
+        private String baseUrl = "http://127.0.0.1/v1";
+        private String apiKey = "";
+    }
+
+    /** 面试题知识库：先检索 Dify，再交给本地模型出题或解答。 */
+    @Data
+    public static class InterviewProperties {
+        private boolean enabled = true;
+        private String datasetId = "";
+        /** 知识库 API 地址，例如 http://127.0.0.1/v1 */
+        private String baseUrl = "http://127.0.0.1/v1";
+        /** 数据集令牌文件。不把令牌写进仓库。 */
+        private String datasetKeyFile = "";
+        private String llmBaseUrl = "http://192.168.3.35:1234/v1";
+        private String model = "google/gemma-4-26b-a4b-qat";
+        private int topK = 6;
     }
 }

@@ -7,6 +7,8 @@ import io.agentscope.core.tool.mcp.McpClientBuilder;
 import io.agentscope.core.tool.mcp.McpClientWrapper;
 import io.agentscope.harness.agent.HarnessAgent;
 import io.modelcontextprotocol.spec.McpSchema;
+import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -200,6 +202,9 @@ public class McpToolRegistrar implements SmartInitializingSingleton {
      * @return null 表示可继续注册；否则返回跳过原因
      */
     private String probeEndpoint(MaterialAiProperties.McpServerConfig cfg, String transport) {
+        if ("sse".equals(transport)) {
+            return probeTcp(cfg.getUrl());
+        }
         if (!"streamable_http".equals(transport)) {
             return null;
         }
@@ -240,6 +245,27 @@ public class McpToolRegistrar implements SmartInitializingSingleton {
             }
             if (code < 200 || code >= 300) {
                 return "探测失败 HTTP " + code + ": " + abbreviate(respBody, 120);
+            }
+            return null;
+        } catch (Exception e) {
+            return "探测超时或网络失败: " + e.getMessage();
+        }
+    }
+
+    /** SSE 地址只测端口是否能连上，避免 MCP SDK 在启动时抛出未处理的连接异常。 */
+    private String probeTcp(String url) {
+        try {
+            URI uri = URI.create(url);
+            String host = uri.getHost();
+            if (host == null || host.isBlank()) {
+                return "url 无法解析主机";
+            }
+            int port = uri.getPort();
+            if (port < 0) {
+                port = "https".equalsIgnoreCase(uri.getScheme()) ? 443 : 80;
+            }
+            try (Socket socket = new Socket()) {
+                socket.connect(new InetSocketAddress(host, port), 2000);
             }
             return null;
         } catch (Exception e) {
